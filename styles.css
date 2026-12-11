@@ -705,3 +705,11 @@ svg.shape path { fill: var(--fg); }
 @media (min-width: 761px) {
   .clue-opts.n2 { grid-template-columns: 1fr 1fr; }
 }
+
+/* Clues: region / common-only filters */
+.clue-regions { margin: 10px 0 14px; }
+.modal .clue-filter { align-items: flex-start; }
+.modal .clue-filter .chips { flex: 1 1 auto; justify-content: flex-end; }
+@media (max-width: 760px) { .modal .clue-filter { flex-direction: column; align-items: stretch; } .modal .clue-filter .chips { justify-content: flex-start; } }
+.clue-jump { margin: 4px 0 18px; }
+.clue-jump .chip .muted { font-size: 11px; margin-left: 4px; }

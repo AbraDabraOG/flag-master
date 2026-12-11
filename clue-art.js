@@ -275,5 +275,6 @@ var FM_CLUE_ART = (() => {
   }
 
   const R = { bollard, pole, postbox, lines, plate, stop, warn, chevron, ped };
-  return { render: a => (R[a.t] ? R[a.t](a) : ''), C };
+  // gh-*.js files register more drawing types with add(type, fn); fn(a) returns an <svg> string (use svg()).
+  return { render: a => (R[a.t] ? R[a.t](a) : ''), C, col, svg, ground, uid: () => 'g' + (++uid), add: (t, fn) => { R[t] = fn; }, has: t => !!R[t] };
 })();

@@ -221,3 +221,18 @@ var FM_CLUE_DECKS = (() => {
   });
   return decks;
 })();
+
+// Later files (gh-*.js) replace a deck by id, read one, or drop one.
+function FM_CLUE_GET(id) { return FM_CLUE_DECKS.find(d => d.id === id); }
+function FM_CLUE_SET(deck) { const i = FM_CLUE_DECKS.findIndex(d => d.id === deck.id); if (i >= 0) FM_CLUE_DECKS[i] = deck; else FM_CLUE_DECKS.push(deck); return deck; }
+function FM_CLUE_DROP(id) { const i = FM_CLUE_DECKS.findIndex(d => d.id === id); if (i >= 0) FM_CLUE_DECKS.splice(i, 1); }
+
+// Places GeoGuessr covers that have no flag entry of their own: shown with the parent country's flag.
+var FM_CLUE_PLACES = {
+  re: { name: 'Réunion', flag: 'fr', region: 'Africa' }, yt: { name: 'Mayotte', flag: 'fr', region: 'Africa' },
+  mq: { name: 'Martinique', flag: 'fr', region: 'North America' }, gp: { name: 'Guadeloupe', flag: 'fr', region: 'North America' },
+  gf: { name: 'French Guiana', flag: 'fr', region: 'South America' }, pm: { name: 'Saint Pierre and Miquelon', flag: 'fr', region: 'North America' },
+  bl: { name: 'Saint Barthélemy', flag: 'fr', region: 'North America' }, mf: { name: 'Saint Martin', flag: 'fr', region: 'North America' },
+  sj: { name: 'Svalbard', flag: 'no', region: 'Europe' }, bq: { name: 'Caribbean Netherlands', flag: 'nl', region: 'North America', aliases: ['Bonaire'] },
+  um: { name: 'U.S. Minor Outlying Islands', flag: 'us', region: 'Oceania', aliases: ['Midway'] },
+};

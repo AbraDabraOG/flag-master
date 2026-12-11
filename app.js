@@ -2022,7 +2022,20 @@ function renderCities() {
 // An item is one clue (a drawing, a word, a code) and the countries it points to.
 // Mastery is kept per item under 'clue:<deck>:<countries>'.
 const CLUE_SECTIONS = window.FM_CLUE_SECTIONS || [];
-const clueCountry = cc => FLAG_BY_ID['world:' + cc] || FLAG_BY_ID['terr:' + cc] || FLAG_BY_ID['uk:gb-' + cc] || null;
+// Clue-only places (French overseas regions, Svalbard…) borrow the parent country's flag.
+const CLUE_EXTRA = Object.entries(window.FM_CLUE_PLACES || {}).map(([code, p]) => ({ id: 'clue:' + code, code, name: p.name, region: p.region, sub: p.region, aliases: p.aliases || [], group: 'clue', src: 'flags/' + p.flag + '.png' }));
+const CLUE_EXTRA_BY = Object.fromEntries(CLUE_EXTRA.map(f => [f.code, f]));
+const clueCountry = cc => FLAG_BY_ID['world:' + cc] || FLAG_BY_ID['terr:' + cc] || FLAG_BY_ID['uk:gb-' + cc] || CLUE_EXTRA_BY[cc] || FLAG_BY_ID['us:' + cc] || null;
+const CONTINENTS = ['Europe', 'Asia', 'Africa', 'North America', 'South America', 'Oceania'];
+const CLUE_REGION_FIX = { gu: 'Oceania', mp: 'Oceania', as: 'Oceania', um: 'Oceania', vi: 'North America', pr: 'North America' };
+const clueRegion = cc => {
+  if (CLUE_REGION_FIX[cc]) return CLUE_REGION_FIX[cc];
+  const f = clueCountry(cc); if (!f) return '';
+  if (CONTINENTS.includes(f.region)) return f.region;
+  return /Caribbean|Northern America|Central America/.test(f.sub || '') ? 'North America' : CONTINENTS.includes(f.sub) ? f.sub : '';
+};
+// Everything a typed answer can match: countries, territories and the clue-only places.
+const CLUE_TYPE_POOL = [...D.countries, ...D.territories, ...['gu', 'vi', 'as', 'mp'].map(cc => FLAG_BY_ID['us:' + cc]).filter(Boolean), ...CLUE_EXTRA];
 const CLUE_DECKS = (window.FM_CLUE_DECKS || []).map(d => {
   const seen = {};
   const items = d.items.map(raw => {
@@ -2030,7 +2043,7 @@ const CLUE_DECKS = (window.FM_CLUE_DECKS || []).map(d => {
     const c = (Array.isArray(o.c) ? o.c : String(o.c).split(' ')).filter(cc => clueCountry(cc));
     let id = d.id + ':' + c.join('-');
     if (seen[id]) id += '#' + (++seen[id]); else seen[id] = 1;
-    return { id, deck: d.id, c, v: o.v, art: o.art || null, n: o.n || '', alt: o.alt || '', key: o.art ? JSON.stringify(o.art) : String(o.v) };
+    return { id, deck: d.id, c, v: o.v, art: o.art || null, n: o.n || '', alt: o.alt || '', tier: o.tier || 1, key: o.art ? JSON.stringify(o.art) : String(o.v) };
   }).filter(it => it.c.length);
   const byKey = {};
   items.forEach(it => { const set = byKey[it.key] || (byKey[it.key] = new Set()); it.c.forEach(cc => set.add(cc)); });
@@ -2048,7 +2061,10 @@ const CLUE_MODES = {
 };
 const clueModeName = (d, m) => (d.modeNames && d.modeNames[m]) || CLUE_MODES[m].name;
 const clueModeDesc = (d, m) => (d.modeDesc && d.modeDesc[m]) || CLUE_MODES[m].d;
-let cq = null, cqSetup = { mode: {}, length: 20 }, clueLearn = { deck: null, q: '' };
+let cq = null, cqSetup = { mode: {}, length: 20, region: 'all', common: false }, clueLearn = { deck: null, q: '', region: 'all', shown: 120 };
+// Region / "common only" filters shared by the setup dialog and the browse page.
+const clueInRegion = (it, reg) => reg === 'all' || it.c.some(cc => clueRegion(cc) === reg);
+const clueRegionsOf = items => CONTINENTS.filter(r => items.filter(it => clueInRegion(it, r)).length >= 4);
 
 // The clue itself: a drawing, or a word/code set in a sign-like box.
 function clueHtml(it, size = 'big') {
@@ -2065,24 +2081,37 @@ function clueSpec(deckId) {
   return { id: d.id, name: d.name, items: d.items, modes: d.modes, deck: d };
 }
 function openClueSetup(deckId) {
-  const spec = clueSpec(deckId), d = spec.deck || {}, n = spec.items.length;
-  const lengths = [...new Set([10, 20, 30].filter(v => v <= Math.max(10, n * 2)))];
-  let len = lengths.includes(cqSetup.length) ? cqSetup.length : lengths[lengths.length - 1];
+  const spec = clueSpec(deckId), d = spec.deck || {};
+  const regions = spec.deck ? clueRegionsOf(spec.items) : [], hasTiers = spec.items.some(it => it.tier > 1);
+  if (!regions.includes(cqSetup.region)) cqSetup.region = 'all';
+  const filtered = () => spec.items.filter(it => clueInRegion(it, cqSetup.region) && (!hasTiers || !cqSetup.common || it.tier === 1));
+  const lengths = [10, 20, 30, 50];
+  let len = lengths.includes(cqSetup.length) ? cqSetup.length : 20;
   const cur = () => spec.modes.includes(cqSetup.mode[spec.id]) ? cqSetup.mode[spec.id] : spec.modes[0];
   const bg = document.createElement('div'); bg.className = 'modal-bg';
-  const start = () => { close(); cqSetup.length = len; startCq(spec, cur(), len); };
+  const start = () => {
+    const items = filtered(); if (items.length < 2) return;
+    close(); cqSetup.length = len;
+    const reg = cqSetup.region === 'all' ? null : cqSetup.region;
+    startCq({ ...spec, items, region: reg, name: spec.name + (reg ? ' · ' + reg : '') + (hasTiers && cqSetup.common ? ' · common' : '') }, cur(), len);
+  };
   const draw = () => {
+    const n = filtered().length;
     bg.innerHTML = `<div class="modal" role="dialog" aria-label="Round setup">
       <div><div class="eyebrow">Clues · ${n} card${n === 1 ? '' : 's'}</div><h2>${h(spec.name)}</h2>${d.desc ? `<p class="muted" style="margin-top:4px">${h(d.desc)}</p>` : ''}</div>
       <div class="mode-list">${spec.modes.map(id => { const m = CLUE_MODES[id]; return `<button class="mode ${cur() === id ? 'on' : ''}" data-mode="${id}"><span class="k">${m.key}</span><span><div class="t">${h(clueModeName(d, id))}</div><div class="d">${h(clueModeDesc(d, id))}</div></span><span class="xp">×${m.mult} XP</span></button>`; }).join('')}</div>
+      ${regions.length > 1 ? `<div class="row clue-filter"><span class="muted">Where</span><div class="chips">${['all', ...regions].map(r => `<button class="chip ${cqSetup.region === r ? 'on' : ''}" data-reg="${r}">${r === 'all' ? 'Everywhere' : h(r)}</button>`).join('')}</div></div>` : ''}
+      ${hasTiers ? `<div class="row clue-filter"><span class="muted">Clues</span><div class="chips"><button class="chip ${cqSetup.common ? '' : 'on'}" data-common="0">All variants</button><button class="chip ${cqSetup.common ? 'on' : ''}" data-common="1">Common ones only</button></div></div>` : ''}
       <div class="row"><span class="muted">Questions</span><div class="chips">${lengths.map(v => `<button class="chip ${len === v ? 'on' : ''}" data-len="${v}">${v}</button>`).join('')}</div></div>
-      <div class="row end">${spec.deck ? '<button class="btn ghost" id="learn">Browse the cards</button>' : ''}<button class="btn ghost" id="cancel">Cancel</button><button class="btn primary lg" id="start">Start round</button></div>
+      <div class="row end">${spec.deck ? '<button class="btn ghost" id="learn">Browse the cards</button>' : ''}<button class="btn ghost" id="cancel">Cancel</button><button class="btn primary lg" id="start" ${n < 2 ? 'disabled' : ''}>Start round</button></div>
     </div>`;
     $$('.mode', bg).forEach(b => b.addEventListener('click', () => { cqSetup.mode[spec.id] = b.dataset.mode; draw(); }));
     $$('[data-len]', bg).forEach(b => b.addEventListener('click', () => { len = +b.dataset.len; draw(); }));
+    $$('[data-reg]', bg).forEach(b => b.addEventListener('click', () => { cqSetup.region = b.dataset.reg; draw(); }));
+    $$('[data-common]', bg).forEach(b => b.addEventListener('click', () => { cqSetup.common = b.dataset.common === '1'; draw(); }));
     $('#cancel', bg).addEventListener('click', close);
     $('#start', bg).addEventListener('click', start);
-    $('#learn', bg)?.addEventListener('click', () => { close(); clueLearn = { deck: spec.id, q: '' }; go('clue-learn'); });
+    $('#learn', bg)?.addEventListener('click', () => { close(); clueLearn = { deck: spec.id, q: '', region: cqSetup.region, shown: 120 }; go('clue-learn'); });
   };
   const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'Enter') { e.preventDefault(); start(); } else { const m = spec.modes.find(x => CLUE_MODES[x].key === e.key); if (m) { cqSetup.mode[spec.id] = m; draw(); } } };
   const close = () => { bg.remove(); document.removeEventListener('keydown', onKey, true); };
@@ -2106,8 +2135,8 @@ function cqCountryOptions(it, answer) {
   const d = clueDeck(it.deck), ok = new Set(clueAccepted(it));
   let pool = d.countries.filter(cc => !ok.has(cc));
   if (pool.length < 3) pool = D.countries.map(f => f.code).filter(cc => !ok.has(cc) && clueCountry(cc));
-  const reg = clueCountry(answer).region;
-  const near = shuffle(pool.filter(cc => clueCountry(cc).region === reg)), far = shuffle(pool.filter(cc => clueCountry(cc).region !== reg));
+  const reg = clueRegion(answer);
+  const near = shuffle(pool.filter(cc => clueRegion(cc) === reg)), far = shuffle(pool.filter(cc => clueRegion(cc) !== reg));
   const out = [];
   while (out.length < 3 && (near.length || far.length)) out.push((Math.random() < 0.65 && near.length) || !far.length ? near.shift() : far.shift());
   return shuffle([answer, ...out]);
@@ -2127,7 +2156,8 @@ function cqPrep() {
   const s = cq;
   s.current = s.queue[s.idx]; s.answeredCurrent = false; s.qStart = Date.now(); s.hinted = false;
   s.qMode = cqModeFor(s.current);
-  s.shown = pick(s.current.c);
+  const inReg = s.spec.region ? s.current.c.filter(cc => clueRegion(cc) === s.spec.region) : [];
+  s.shown = pick(inReg.length ? inReg : s.current.c);
   s.options = s.qMode === 'guess' ? cqCountryOptions(s.current, s.shown) : s.qMode === 'spot' ? cqClueOptions(s.current, s.shown) : [];
 }
 function renderCq() {
@@ -2165,7 +2195,7 @@ function renderCq() {
   if (s.qMode === 'type') {
     const inp = $('#typeIn'); inp.focus();
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (s.answeredCurrent) cqAdvance(); else cqTyped(inp.value); } });
-    attachSuggest(inp, $('#sugg'), [...D.countries, ...D.territories], p => cqTyped(p.name));
+    attachSuggest(inp, $('#sugg'), CLUE_TYPE_POOL, p => cqTyped(p.name));
     $('#hintBtn').addEventListener('click', () => { s.hinted = true; const t = f.name; $('#hintLine').textContent = t[0].toUpperCase() + t.slice(1).replace(/[^\s\-]/g, '•'); inp.focus(); });
     $('#giveUp').addEventListener('click', () => cqAnswer(null, 'gave up'));
   }
@@ -2174,7 +2204,7 @@ function cqTyped(text) {
   const s = cq; if (!s || s.answeredCurrent || !text.trim()) return;
   const ok = clueAccepted(s.current);
   for (const cc of ok) { const m = typedMatch(text, clueCountry(cc)); if (m) return cqAnswer(cc, null, m.exact ? null : { typed: text.trim(), proper: m.proper }); }
-  const other = [...D.countries, ...D.territories].find(f => typedMatch(text, f)?.exact);
+  const other = CLUE_TYPE_POOL.find(f => typedMatch(text, f)?.exact);
   cqAnswer(other ? other.code : null, text.trim());
 }
 function cqAnswer(pickedId, typedText, spell) {
@@ -2295,17 +2325,26 @@ function renderClueLearn() {
     <div class="view-head"><div><div class="eyebrow">${h(d.section)} · ${d.items.length} cards</div><h1>${h(d.name)}</h1><p>${h(d.desc)}</p></div>
       <div class="row"><button class="btn primary lg" id="quiz">Quiz me</button></div></div>
     <div class="cty-search"><input id="cardQ" type="search" placeholder="Filter by country or clue" value="${h(clueLearn.q)}" autocomplete="off"></div>
+    <div class="chips clue-regions" id="regs"></div>
     <div class="clue-cards" id="cards"></div>
+    <div class="row" style="justify-content:center"><button class="btn" id="more" hidden>Show more</button></div>
   </div>`;
+  const regions = clueRegionsOf(d.items);
+  if (!regions.includes(clueLearn.region)) clueLearn.region = 'all';
   const draw = () => {
     const t = normalize(clueLearn.q);
     const hit = it => !t || normalize(String(it.v || '')).includes(t) || normalize(it.n).includes(t) || clueAccepted(it).some(cc => placeKeys(clueCountry(cc)).some(k => k.includes(t)));
-    let list = d.items.filter(hit);
+    let list = d.items.filter(it => clueInRegion(it, clueLearn.region) && hit(it));
     if (d.groupCards) list = [...new Map(list.map(it => [it.key, it])).values()];
-    $('#cards').innerHTML = list.length ? list.map(clueCard).join('') : '<p class="muted">No cards match.</p>';
+    $('#regs').innerHTML = regions.length > 1 ? ['all', ...regions].map(r => `<button class="chip ${clueLearn.region === r ? 'on' : ''}" data-reg="${r}">${r === 'all' ? 'Everywhere' : h(r)}</button>`).join('') : '';
+    $$('#regs [data-reg]').forEach(b => b.addEventListener('click', () => { clueLearn.region = b.dataset.reg; clueLearn.shown = 120; draw(); }));
+    $('#cards').innerHTML = list.length ? list.slice(0, clueLearn.shown).map(clueCard).join('') : '<p class="muted">No cards match.</p>';
+    const more = list.length - clueLearn.shown;
+    $('#more').hidden = more <= 0; $('#more').textContent = `Show more (${more} left)`;
   };
   draw();
-  $('#cardQ').addEventListener('input', e => { clueLearn.q = e.target.value; draw(); });
+  $('#cardQ').addEventListener('input', e => { clueLearn.q = e.target.value; clueLearn.shown = 120; draw(); });
+  $('#more').addEventListener('click', () => { clueLearn.shown += 120; draw(); });
   $('#back').addEventListener('click', () => go('clues'));
   $('#quiz').addEventListener('click', () => openClueSetup(d.id));
 }
@@ -2324,17 +2363,19 @@ function renderClues() {
     </div>`;
   };
   main.innerHTML = `<div class="view">
-    <div class="view-head"><div><h1>Clues</h1><p>The little things that give a country away: road lines, plates, bollards, poles, scripts and more. Guess the country from the clue, or spot the right clue for a country. Drawings are simplified.</p></div></div>
+    <div class="view-head"><div><h1>Clues</h1><p>The little things that give a country away: road lines, plates, bollards, poles, signs, scripts and more. Guess the country from the clue, or spot the right clue for a country. ${CLUE_DECKS.length} decks, ${CLUE_ITEMS.length.toLocaleString()} cards. Drawings are simplified.</p></div></div>
+    <div class="chips clue-jump">${sections.map((sec, i) => `<button class="chip" data-jump="${i}">${h(sec)} <span class="muted">${CLUE_DECKS.filter(d => d.section === sec).length}</span></button>`).join('')}</div>
     <div class="hero">
       <div><div class="eyebrow">Smart Review</div><h2>${review.length ? `${review.length} clue${review.length === 1 ? ' needs' : 's need'} work` : 'Nothing is due for review'}</h2>
         <p class="muted">${review.length ? 'The ones you keep missing, plus anything due for a refresher, from every deck.' : 'Play a few rounds and your weak spots will show up here.'}</p></div>
       <div style="display:grid;gap:10px;justify-items:end"><div class="big">${review.length}</div><button class="btn primary lg" id="reviewBtn" ${review.length ? '' : 'disabled'}>Review now</button></div>
     </div>
-    ${sections.map(sec => `<div class="section"><div class="eyebrow">${h(sec)}</div><div class="cat-grid clue-grid">${CLUE_DECKS.filter(d => d.section === sec).map(card).join('')}</div></div>`).join('')}
+    ${sections.map((sec, i) => `<div class="section" id="clueSec${i}"><div class="eyebrow">${h(sec)}</div><div class="cat-grid clue-grid">${CLUE_DECKS.filter(d => d.section === sec).map(card).join('')}</div></div>`).join('')}
   </div>`;
   $('#reviewBtn').addEventListener('click', () => startCq(clueSpec('review'), 'guess', 20));
+  $$('[data-jump]').forEach(b => b.addEventListener('click', () => document.getElementById('clueSec' + b.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
   $$('[data-play]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); openClueSetup(b.dataset.play); }));
-  $$('[data-learn]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); clueLearn = { deck: b.dataset.learn, q: '' }; go('clue-learn'); }));
+  $$('[data-learn]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); clueLearn = { deck: b.dataset.learn, q: '', region: 'all', shown: 120 }; go('clue-learn'); }));
   $$('.clue-deck').forEach(el => {
     el.addEventListener('click', () => openClueSetup(el.dataset.deck));
     el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === el) openClueSetup(el.dataset.deck); });
