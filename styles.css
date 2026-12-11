@@ -565,3 +565,143 @@ svg.shape path { fill: var(--fg); }
 @media (hover: none) and (pointer: coarse) {
   .hint, kbd { display: none !important; }
 }
+
+/* ---------- Counties & Cities ---------- */
+.cty-jump { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.cty-search { flex: 0 1 300px; display: grid; gap: 8px; }
+.cty-search input { width: 100%; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface); color: var(--fg); font-size: 15px; }
+.cty-search .sugg:empty { display: none; }
+.cty-jump .chips { flex: 1 1 300px; padding-top: 4px; }
+.cty-usmap { position: relative; height: clamp(320px, calc(100vh - 330px), 620px); }
+.cty-all summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 4px 0; }
+.cty-all[open] summary { margin-bottom: 10px; }
+.cty-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+.cty-st { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; text-align: left; }
+.cty-st:hover { border-color: var(--line-2); }
+.cty-st .muted { font-variant-numeric: tabular-nums; font-size: 12px; }
+
+.cst-view { max-width: 1280px; gap: 14px; }
+.cst-back { margin: 0 0 4px -10px; }
+.cst { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
+.cst-mapcol { display: grid; gap: 10px; }
+.cst-map { position: relative; height: clamp(360px, calc(100vh - 290px), 760px); }
+.cst-info { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); min-height: 52px; }
+.cst-info-t b { font-family: var(--display); font-size: 17px; }
+.cst-tip { font-size: 13px; }
+.cst-list { display: grid; gap: 6px; max-height: calc(clamp(360px, calc(100vh - 290px), 760px) + 62px); overflow-y: auto; padding-right: 4px; align-content: start; }
+.cst-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; transition: border-color .15s; }
+.cst-row:hover { border-color: var(--line-2); }
+.cst-row.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.cst-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cst-txt { display: grid; gap: 4px; min-width: 0; }
+.cst-txt .n { font-weight: 600; font-size: 14px; line-height: 1.2; }
+.cst-txt .d { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-map { width: 72px; height: 52px; display: block; }
+.mini-map .mm-all { fill: var(--map-dim); stroke: var(--line-2); stroke-width: .6; }
+.mini-map .mm-on { fill: var(--accent); }
+
+.quiz.pq-short #mapSlot { height: clamp(300px, calc(100vh - 430px), 640px); }
+.pq-opts .opt { min-height: 48px; padding: 10px 14px; }
+.city-card .city-ico { font-size: 26px; line-height: 30px; height: 30px; }
+.miss.pq-miss { grid-template-columns: 1fr auto; }
+
+@media (max-width: 1000px) {
+  .cst { grid-template-columns: 1fr; }
+  .cst-list { max-height: none; overflow: visible; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); padding-right: 0; }
+}
+@media (max-width: 760px) {
+  .cty-usmap { height: 52vh; }
+  .cty-search { flex-basis: 100%; }
+  .cty-grid { grid-template-columns: 1fr 1fr; }
+  .cst-map { height: 50vh; }
+  .cst-list { grid-template-columns: 1fr; }
+  .cst-row { grid-template-columns: 56px minmax(0, 1fr) auto; padding: 6px 8px; }
+  .mini-map { width: 56px; height: 40px; }
+  .quiz.pq-short #mapSlot { height: 42vh; }
+  .pq-opts { grid-template-columns: 1fr 1fr; }
+}
+
+/* ---------- Clues ---------- */
+.clue-deck { cursor: pointer; }
+.clue-deck-top { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; align-items: center; }
+.clue-mini { width: 72px; height: 54px; border-radius: 10px; background: var(--bg-2); display: grid; place-items: center; overflow: hidden; }
+.clue-mini .clue-art, .clue-mini svg { width: 100%; height: 100%; display: block; }
+.clue-ico { font-size: 24px; font-family: var(--display); color: var(--accent); }
+.clue-deck-btns { display: flex; gap: 8px; justify-content: flex-end; }
+
+.clue-art svg { width: 100%; height: auto; display: block; }
+.clue-art.big { width: min(420px, 100%); }
+.clue-art.big svg { max-height: min(300px, 38vh); }
+.clue-stage { display: flex; justify-content: center; align-items: center; min-height: 220px; padding: 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+.clue-q { text-align: center; }
+.clue-q h2 { font-size: 20px; margin-top: 2px; }
+.clue-word { display: flex; align-items: center; justify-content: center; text-align: center; min-width: 0; }
+.clue-word span { display: inline-block; max-width: 100%; padding: .3em .7em; border-radius: 10px; line-height: 1.25; overflow-wrap: anywhere; }
+.clue-word.sign span, .clue-word.letters span { background: #f6f4ec; color: #161616; border: 3px solid #161616; font-weight: 600; }
+.clue-word.letters span { letter-spacing: .12em; }
+.clue-word.street span { background: #1f4f9e; color: #fff; border: 2px solid #fff; box-shadow: 0 0 0 2px #1f4f9e; font-family: var(--display); font-weight: 600; }
+.clue-word.code span { font-family: Consolas, "Cascadia Mono", ui-monospace, monospace; background: var(--bg-2); border: 1px solid var(--line-2); color: var(--accent); font-weight: 700; }
+.clue-word.side span { font-family: var(--display); font-weight: 700; }
+.clue-word.text { justify-content: flex-start; text-align: left; }
+.clue-word.text span { padding: 0; line-height: 1.45; max-width: 62ch; }
+.clue-word.big span { font-size: clamp(26px, 5vw, 46px); }
+.clue-word.code.big span { font-size: clamp(34px, 7vw, 60px); }
+.clue-word.sign.big span { font-size: clamp(34px, 8vw, 64px); }
+.clue-word.text.big { justify-content: center; }
+.clue-word.text.big span { font-size: clamp(17px, 2.2vw, 21px); }
+.clue-word.inopt span, .clue-word.card span { font-size: 20px; }
+.clue-word.mini span { font-size: 12px; }
+.clue-word.text.inopt span, .clue-word.text.card span { font-size: 15px; }
+
+.clue-country { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; padding: 16px 20px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+.clue-country img { height: 56px; width: auto; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.clue-country h2 { font-size: 21px; }
+.clue-opt { flex-wrap: wrap; }
+.clue-opts.visual .clue-opt { flex-direction: column; justify-content: center; padding: 10px; }
+.clue-opts.visual .clue-opt .key { position: absolute; top: 8px; left: 8px; z-index: 1; }
+.clue-opts.visual .clue-art { width: 100%; max-width: 300px; }
+.clue-opts.visual .clue-owner { flex-basis: auto; width: 100%; }
+.clue-opts.words .clue-opt .clue-word { flex: 1 1 0; justify-content: flex-start; text-align: left; }
+.clue-opts.words .clue-word.sign span, .clue-opts.words .clue-word.letters span, .clue-opts.words .clue-word.street span { font-size: 18px; }
+.clue-owner { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); text-align: center; margin-top: 2px; }
+.clue-opts.words .clue-owner { text-align: left; padding-left: 36px; }
+.clue-note { margin-top: 8px; font-size: 14px; line-height: 1.45; color: var(--fg); }
+.clue-note .fact-ico { margin-right: 6px; }
+
+.clue-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.clue-card { display: grid; grid-template-rows: auto 1fr; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); overflow: hidden; min-width: 0; }
+.clue-card > .clue-art, .clue-card > .clue-word { background: var(--bg-2); padding: 10px; min-height: 110px; }
+.clue-card > .clue-art svg { max-width: 260px; margin: 0 auto; }
+.clue-card > .clue-word.text { padding: 14px; }
+.clue-card-body { display: grid; gap: 8px; padding: 12px; align-content: start; }
+.clue-ccs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.clue-cc { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 8px 3px 4px; border-radius: 99px; background: var(--bg-2); border: 1px solid var(--line); }
+.clue-cc img { height: 12px; width: auto; border-radius: 2px; }
+.clue-card-note { font-size: 13px; color: var(--muted); line-height: 1.4; }
+.clue-card .pill { justify-self: start; }
+.clue-learn .cty-search { max-width: 380px; }
+
+@media (max-width: 760px) {
+  .clue-grid { grid-template-columns: 1fr; }
+  .clue-deck-top { grid-template-columns: 60px minmax(0, 1fr); }
+  .clue-mini { width: 60px; height: 45px; }
+  .clue-stage { min-height: 150px; padding: 10px; }
+  .clue-country { grid-template-columns: 1fr; justify-items: center; text-align: center; padding: 12px; gap: 10px; }
+  .clue-country img { height: 44px; }
+  .clue-country h2 { font-size: 18px; }
+  .clue-q h2 { font-size: 18px; }
+  .clue-opts.visual { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .clue-opts.visual .clue-opt { padding: 6px; min-height: 0; }
+  .clue-opts.words, .clue-opts.n2 { grid-template-columns: 1fr; }
+  .clue-countries { grid-template-columns: 1fr 1fr; }
+  .clue-countries .opt { padding: 10px; gap: 8px; font-size: 14px; min-height: 52px; }
+  .clue-countries .opt .key { display: none; }
+  .clue-cards { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .clue-card > .clue-art, .clue-card > .clue-word { min-height: 80px; padding: 6px; }
+  .clue-word.inopt span, .clue-word.card span { font-size: 17px; }
+  .clue-word.text.inopt span, .clue-word.text.card span { font-size: 14px; }
+  .clue-learn .view-head { flex-wrap: wrap; }
+}
+@media (min-width: 761px) {
+  .clue-opts.n2 { grid-template-columns: 1fr 1fr; }
+}

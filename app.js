@@ -46,7 +46,7 @@ const KINDS = {
   shapes: { view: 'shapes', title: 'Shapes', has: f => !!SHAPES[f.id], intro: 'Just the outline: no neighbours, no labels. Name the place it belongs to. Historical ones use their old borders.', unit: 'shape' },
   map: { view: 'map', title: 'Globe', has: f => MAP_OK && FMMap.has(f.id) && FMMap.mapFor(f.id) != null && f.group !== 'uk', intro: 'Get a name or a flag, then find it on the globe. Drag to spin, scroll to zoom.', unit: 'place' },
 };
-const K_PREFIX = { capitals: 'cap:', map: 'map:', shapes: 'shp:' };
+const K_PREFIX = { capitals: 'cap:', map: 'map:', shapes: 'shp:', counties: 'cty:', cities: 'city:', clues: 'clue:' };
 const K = (kind, f) => kind === 'flags' ? f.id : K_PREFIX[kind] + f.id;
 const universeCache = {};
 const universe = kind => universeCache[kind] || (universeCache[kind] = D.all.filter(KINDS[kind].has));
@@ -61,10 +61,10 @@ function catsFor(kind) {
 const KEY = 'flagmaster.v1';
 const defaultState = () => ({
   v: 1, xp: 0, flags: {},
-  totals: { answered: 0, correct: 0, sessions: 0, timeMs: 0, studyRatings: 0, typeCorrect: 0, pickCorrect: 0, lightningBest: 0, fastCorrect: 0, capCorrect: 0, mapCorrect: 0, shapeCorrect: 0, histCorrect: 0, triviaPlays: 0, hopPlays: 0, mystPlays: 0 },
+  totals: { answered: 0, correct: 0, sessions: 0, timeMs: 0, studyRatings: 0, typeCorrect: 0, pickCorrect: 0, lightningBest: 0, fastCorrect: 0, capCorrect: 0, mapCorrect: 0, shapeCorrect: 0, histCorrect: 0, triviaPlays: 0, hopPlays: 0, mystPlays: 0, countyCorrect: 0, cityCorrect: 0, clueCorrect: 0 },
   bestStreak: 0, days: {}, dayStreak: 0, lastDay: null,
   ach: {}, cats: {}, modes: {}, typedIds: {}, comebacks: 0, trivia: {},
-  hop: { plays: 0, wins: 0, pars: 0, inline: 0, daily: {} }, myst: { plays: 0, wins: 0, dist: {} },
+  hop: { plays: 0, wins: 0, pars: 0, inline: 0, daily: {} }, myst: { plays: 0, wins: 0, dist: {} }, places: { recent: [] },
   settings: { sound: true, autoAdvance: true, theme: 'dark', facts: true },
 });
 let S = defaultState();
@@ -246,6 +246,17 @@ const ACH = [
   { id: 'myst-first', icon: '🎯', name: 'One Clue Wonder', desc: 'Solve a Mystery Country on the very first clue.', prog: () => [S.myst.dist[1] || 0, 1] },
   { id: 'myst50', icon: '🔎', name: 'Super Sleuth', desc: 'Solve 50 Mystery Countries.', prog: () => [S.myst.wins, 50] },
   { id: 'map-world', icon: '🛰️', name: 'Cartographer\'s Eye', desc: 'Master all 197 countries on the globe.', prog: () => [countMasteredK(D.countries, 'map'), 197] },
+  // Counties & Cities
+  { id: 'cty25', icon: '🧭', name: 'County Line', desc: 'Get 25 counties right.', prog: () => [S.totals.countyCorrect || 0, 25] },
+  { id: 'cty250', icon: '🚜', name: 'County Fair', desc: 'Get 250 counties right.', prog: () => [S.totals.countyCorrect || 0, 250] },
+  { id: 'cty-wv', icon: '⛰️', name: 'Almost Heaven', desc: 'Master all 55 West Virginia counties.', prog: () => [CO_OK ? countMasteredK(ctyKeyed('54'), 'counties') : 0, 55] },
+  { id: 'cty-state', icon: '🏡', name: 'Know Your Turf', desc: 'Master every county in any one state.', prog: () => [CO_OK ? Math.max(0, ...CO_STATES.map(st => { const l = ctyKeyed(st); return Math.floor(100 * countMasteredK(l, 'counties') / l.length); })) : 0, 100] },
+  { id: 'city25', icon: '🏙️', name: 'City Slicker', desc: 'Get 25 cities right.', prog: () => [S.totals.cityCorrect || 0, 25] },
+  { id: 'city250', icon: '🌃', name: 'Urban Legend', desc: 'Get 250 cities right.', prog: () => [S.totals.cityCorrect || 0, 250] },
+  { id: 'clue25', icon: '🔎', name: 'Sharp Eyes', desc: 'Get 25 clues right.', prog: () => [S.totals.clueCorrect || 0, 25] },
+  { id: 'clue500', icon: '🕵️', name: 'Meta Master', desc: 'Get 500 clues right.', prog: () => [S.totals.clueCorrect || 0, 500] },
+  { id: 'clue-deck', icon: '🗂️', name: 'Full Deck', desc: 'Master every card in any one clue deck.', prog: () => [Math.max(0, ...CLUE_DECKS.map(d => Math.floor(100 * countMasteredK(d.items, 'clues') / d.items.length))), 100] },
+  { id: 'city-mega', icon: '🌆', name: 'Megacities', desc: 'Master the world\'s 40 biggest cities.', prog: () => [countMasteredK(citiesIn('mega'), 'cities'), citiesIn('mega').length] },
 ];
 function checkAchievements(ctx = {}) {
   const unlocked = [];
@@ -379,8 +390,12 @@ function go(v) {
   if (session && !session.done && v !== 'quiz') { endSession(true); }
   if (trivia && !trivia.done && v !== 'trivia-play') stopTrivia();
   if (hop && hop.map && v !== 'hop-play') { hop.map.destroy(); hop.map = null; }
+  if (pq && !pq.done && v !== 'pq') endPq(true);
+  if (cq && !cq.done && v !== 'clue-quiz') endCq(true);
+  killViewMaps();
   view = v;
-  const isOn = b => b.dataset.view === v || (b.dataset.view === 'trivia' && v.startsWith('trivia')) || v === b.dataset.view + '-play';
+  const pqView = (v === 'pq' || v === 'pq-results') && pq ? pq.kind : null;
+  const isOn = b => b.dataset.view === v || (b.dataset.view === 'trivia' && v.startsWith('trivia')) || v === b.dataset.view + '-play' || (b.dataset.view === 'counties' && v === 'county-state') || b.dataset.view === pqView || (b.dataset.view === 'clues' && v.startsWith('clue'));
   $$('.nav-btn[data-view], .more-item').forEach(b => b.classList.toggle('active', isOn(b)));
   // phone tab bar: "More" stands in for whichever tucked-away tab is open
   const ex = $$('.nav-btn.extra').find(isOn), mb = $('#navMore');
@@ -388,7 +403,7 @@ function go(v) {
   mb.innerHTML = ex ? `${ex.firstElementChild.outerHTML}<span class="nav-lbl">${h(ex.textContent.replace(ex.firstElementChild.textContent, ''))}</span>` : '<span class="nav-ico">⋯</span><span class="nav-lbl">More</span>';
   toggleMore(false); $$('.modal-bg').forEach(m => m.remove());
   main.scrollTop = 0;
-  ({ play: () => renderHub('flags'), capitals: () => renderHub('capitals'), map: () => renderHub('map'), shapes: () => renderHub('shapes'), quiz: renderQuiz, results: renderResults, study: renderStudy, stats: renderStats, achievements: renderAchievements, settings: renderSettings, trivia: renderTrivia, 'trivia-play': renderTriviaPlay, 'trivia-results': renderTriviaResults, hop: renderHop, 'hop-play': renderHopPlay, mystery: renderMystery, 'mystery-play': renderMystPlay })[v]();
+  ({ play: () => renderHub('flags'), capitals: () => renderHub('capitals'), map: () => renderHub('map'), shapes: () => renderHub('shapes'), quiz: renderQuiz, results: renderResults, study: renderStudy, stats: renderStats, achievements: renderAchievements, settings: renderSettings, trivia: renderTrivia, 'trivia-play': renderTriviaPlay, 'trivia-results': renderTriviaResults, hop: renderHop, 'hop-play': renderHopPlay, mystery: renderMystery, 'mystery-play': renderMystPlay, counties: renderCounties, 'county-state': renderCountyState, cities: renderCities, pq: renderPq, 'pq-results': renderPqResults, clues: renderClues, 'clue-quiz': renderCq, 'clue-results': renderCqResults, 'clue-learn': renderClueLearn })[v]();
 }
 $$('.nav-btn[data-view]').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
 // Phone "More" sheet: the tabs that don't fit in the bottom bar.
@@ -916,6 +931,8 @@ function renderStats() {
       <div class="tile gold"><div class="v num">${countMasteredK(universe('capitals'), 'capitals')}<span class="muted" style="font-size:14px">/${universe('capitals').length}</span></div><div class="l">Capitals mastered</div></div>
       <div class="tile gold"><div class="v num">${MAP_OK ? countMasteredK(universe('map'), 'map') : 0}<span class="muted" style="font-size:14px">/${MAP_OK ? universe('map').length : 0}</span></div><div class="l">Places found on the globe</div></div>
       <div class="tile gold"><div class="v num">${countMasteredK(universe('shapes'), 'shapes')}<span class="muted" style="font-size:14px">/${universe('shapes').length}</span></div><div class="l">Shapes mastered</div></div>
+      <div class="tile gold"><div class="v num">${CO_OK ? CO_STATES.reduce((a, st) => a + countMasteredK(ctyKeyed(st), 'counties'), 0).toLocaleString() : 0}<span class="muted" style="font-size:14px">/${CO_OK ? CO.topo.objects.counties.geometries.length.toLocaleString() : 0}</span></div><div class="l">Counties mastered</div></div>
+      <div class="tile gold"><div class="v num">${countMasteredK(CITIES, 'cities')}<span class="muted" style="font-size:14px">/${CITIES.length}</span></div><div class="l">Cities mastered</div></div>
       <div class="tile gold"><div class="v num">${TRIVIA.filter(q => S.trivia[q.id]?.perfect).length}<span class="muted" style="font-size:14px">/${TRIVIA.length}</span></div><div class="l">Trivia quizzes perfected</div></div>
       <div class="tile"><div class="v num">${fmtTime(S.totals.timeMs)}</div><div class="l">Time played · ${days} day${days === 1 ? '' : 's'}</div></div>
     </div>
@@ -931,8 +948,10 @@ function renderStats() {
           ${trouble.length ? trouble.map(t => { const confId = Object.entries(t.st.conf).sort((a, b) => b[1] - a[1])[0]; const conf = confId && FLAG_BY_ID[confId[0]]; return `<div class="trouble"><img src="${t.f.src}" alt=""><div><div class="n">${h(t.f.name)}</div><div class="c">${conf ? 'Often confused with ' + h(conf.name) + ' · ' : ''}${t.st.c} right, ${t.st.w} wrong</div></div><div class="r">${Math.round(100 * t.rate)}% miss</div></div>`; }).join('') : '<p class="empty">No misses yet. Play a round and your weak spots will appear here.</p>'}
         </div>
         <div class="panel">
-          <h3>Capitals, Globe & Shapes <small>mastery by area</small></h3>
-          ${[['Country capitals', D.countries, 'capitals'], ['State capitals', D.states, 'capitals'], ['Countries on the globe', D.countries, 'map'], ['States on the map', D.states, 'map'], ['Country shapes', D.countries.filter(KINDS.shapes.has), 'shapes'], ['State shapes', D.states, 'shapes'], ['Historical shapes', D.historical.filter(KINDS.shapes.has), 'shapes']].map(([n, list, k]) => `<div class="crow"><span>${n}</span>${masteryBar(list, k)}<span class="pct">${pct(countMasteredK(list, k), list.length)}%</span></div>`).join('')}
+          <h3>Capitals, maps & places <small>mastery by area</small></h3>
+          ${[['Country capitals', D.countries, 'capitals'], ['State capitals', D.states, 'capitals'], ['Countries on the globe', D.countries, 'map'], ['States on the map', D.states, 'map'], ['Country shapes', D.countries.filter(KINDS.shapes.has), 'shapes'], ['State shapes', D.states, 'shapes'], ['Historical shapes', D.historical.filter(KINDS.shapes.has), 'shapes'],
+            ...(CO_OK ? (placeStats().recent.includes('54') ? placeStats().recent : ['54', ...placeStats().recent]).slice(0, 4).map(st => [`${CO.states[st].n} counties`, ctyKeyed(st), 'counties']) : []),
+            ['World cities', CITIES.filter(c => !c.us), 'cities'], ['U.S. cities', CITIES.filter(c => c.us), 'cities']].map(([n, list, k]) => `<div class="crow"><span>${n}</span>${masteryBar(list, k)}<span class="pct">${pct(countMasteredK(list, k), list.length)}%</span></div>`).join('')}
         </div>
         <div class="panel">
           <h3>Overall mastery</h3>
@@ -978,7 +997,7 @@ function renderSettings() {
       <h3>Danger zone</h3>
       <div class="row"><button class="btn danger" id="reset">Reset all progress</button><span class="muted" id="resetMsg"></span></div>
     </div>
-    <p class="muted" style="font-size:12px">Flag Master 1.6 · ${GAME_FLAGS.length} flags + ${D.hate.length} hate symbols · flag images from Flagpedia and Wikimedia Commons (public domain) · maps from Natural Earth and the U.S. Census Bureau</p>
+    <p class="muted" style="font-size:12px">Flag Master 1.7 · ${GAME_FLAGS.length} flags + ${D.hate.length} hate symbols · ${CO_OK ? CO.topo.objects.counties.geometries.length.toLocaleString() : 0} counties · ${CITIES.length} cities · flag images from Flagpedia and Wikimedia Commons (public domain) · maps from Natural Earth and the U.S. Census Bureau</p>
   </div>`;
   $('#swSound').addEventListener('click', () => { S.settings.sound = !S.settings.sound; save(); if (S.settings.sound) sound('good'); renderSettings(); });
   $('#swAuto').addEventListener('click', () => { S.settings.autoAdvance = !S.settings.autoAdvance; save(); renderSettings(); });
@@ -1555,8 +1574,795 @@ function renderMystPlay() {
   }
 }
 
+// ---------- COUNTIES & CITIES ----------
+// Both use one small quiz engine ("pq") on a map. Mastery is kept per place like everything
+// else: counties under 'cty:<fips>', cities under 'city:<id>'.
+// Counties: pick a state, then one of its areas (5-12 counties, from vendor/county-data.js).
+// Cities: sets of big cities from cities.js, shown as dots.
+const CO = window.FM_COUNTIES || null;
+const CO_OK = !!(CO && MAP_OK && FMMap.countiesReady);
+const CO_GEOMS = {};               // state fips -> topojson geometries of its counties
+if (CO_OK) CO.topo.objects.counties.geometries.forEach(g => (CO_GEOMS[g.id.slice(0, 2)] = CO_GEOMS[g.id.slice(0, 2)] || []).push(g));
+const CO_STATES = CO_OK ? Object.keys(CO.states).sort((a, b) => CO.states[a].n.localeCompare(CO.states[b].n)) : [];
+const stateByName = name => CO_STATES.find(st => CO.states[st].n === name);
+const countyCache = {};
+// Counties of one state, built on first use: { id, name, full, st, c: centroid, region }
+function countiesOf(st) {
+  if (countyCache[st]) return countyCache[st];
+  const regionOf = {}; CO.states[st].r.forEach((r, i) => r[1].forEach(id => regionOf[id] = i));
+  const feats = topojson.feature(CO.topo, { type: 'GeometryCollection', geometries: CO_GEOMS[st] }).features;
+  const list = feats.map(f => {
+    const name = f.properties.n, full = f.properties.f;
+    const answers = [name, full, name.replace(/ \(city\)$/, '')];
+    if (/^St\.? /.test(name)) answers.push(name.replace(/^St\.? /, 'Saint '));
+    if (/^Ste\.? /.test(name)) answers.push(name.replace(/^Ste\.? /, 'Sainte '));
+    return { id: f.id, name, full, st, c: d3.geoCentroid(f), region: regionOf[f.id], answers };
+  });
+  list.byId = Object.fromEntries(list.map(c => [c.id, c]));
+  return (countyCache[st] = list);
+}
+const countyById = id => countiesOf(id.slice(0, 2)).byId[id];
+const regionItems = (st, ri) => countiesOf(st).filter(c => c.region === ri);
+const ctyKeyed = st => (CO_GEOMS[st] || []).map(g => ({ id: g.id }));
+// Thick lines between a state's areas, plus its outline.
+const linesCache = {};
+function regionLines(st) {
+  if (linesCache[st]) return linesCache[st];
+  const regionOf = {}; CO.states[st].r.forEach((r, i) => r[1].forEach(id => regionOf[id] = i));
+  return (linesCache[st] = topojson.mesh(CO.topo, { type: 'GeometryCollection', geometries: CO_GEOMS[st] }, (a, b) => a === b || regionOf[a.id] !== regionOf[b.id]));
+}
+// Tiny SVG of the state with one area filled in, for the area list.
+const miniCache = {};
+function miniMap(st, ri) {
+  let m = miniCache[st];
+  if (!m) {
+    const outline = topojson.merge(CO.topo, CO_GEOMS[st]);
+    const proj = st === '02' ? d3.geoConicEqualArea().parallels([55, 65]).rotate([154, 0]) : d3.geoTransverseMercator().rotate([-d3.geoCentroid(outline)[0], -d3.geoCentroid(outline)[1]]);
+    proj.fitExtent([[2, 2], [70, 50]], outline);
+    const P = d3.geoPath(proj);
+    m = miniCache[st] = { P, outline: P(outline), parts: {} };
+  }
+  if (m.parts[ri] == null) { const ids = new Set(CO.states[st].r[ri][1]); m.parts[ri] = m.P(topojson.merge(CO.topo, CO_GEOMS[st].filter(g => ids.has(g.id)))); }
+  return `<svg class="mini-map" viewBox="0 0 72 52" aria-hidden="true"><path class="mm-all" d="${m.outline}"/><path class="mm-on" d="${m.parts[ri]}"/></svg>`;
+}
+
+const CITY_SETS = window.FM_CITY_SETS || [];
+const ST_NAME = Object.fromEntries(Object.values(CO?.states || {}).map(s => [s.ab, s.n])); ST_NAME.DC = 'Washington, D.C.';
+const CITIES = (window.FM_CITIES || []).map(([id, name, where, lat, lon, tags, al]) => {
+  const us = /^[A-Z]{2}$/.test(where);
+  return { id, name, where, us, place: us ? ST_NAME[where] || where : where, c: [lon, lat], tags: tags.split(' '), answers: [name, ...(al ? al.split('|') : [])] };
+});
+{ // names shared by two cities get their state or country added ("Charleston, WV")
+  const count = {}; CITIES.forEach(c => count[c.name] = (count[c.name] || 0) + 1);
+  CITIES.forEach(c => { c.label = count[c.name] > 1 ? `${c.name}, ${c.us ? c.where : c.place}` : c.name; c.home = c.tags.includes('wv') ? 'county:54' : c.us ? 'us' : 'world'; });
+}
+const CITY_BY_ID = Object.fromEntries(CITIES.map(c => [c.id, c]));
+const citySet = id => CITY_SETS.find(s => s.id === id);
+const citiesIn = setId => CITIES.filter(c => c.tags.includes(setId));
+
+const PQ_MODES = {
+  find: { key: '1', name: 'Find it', mult: 1.3, d: { counties: 'See a county\'s name, click it on the map.', cities: 'See a city\'s name, click its dot on the map.' } },
+  name: { key: '2', name: 'Name it', mult: 1.1, d: { counties: 'A county lights up. Pick its name from four.', cities: 'A dot lights up. Pick the city from four.' } },
+  type: { key: '3', name: 'Type it', mult: 1.6, d: { counties: 'A county lights up. Type its name. Spelling is forgiving.', cities: 'A dot lights up. Type the city. Spelling is forgiving.' } },
+};
+let pq = null, pqSetup = { mode: { counties: 'find', cities: 'find' }, length: 20 };
+window.__fmPq = () => pq; // read-only peek for build/smoke7.js
+const pqKind = kind => kind === 'counties' ? 'counties' : 'cities';
+const pqLabel = (it, kind) => kind === 'counties' ? it.name : it.label;
+const pqFull = (it, kind) => kind === 'counties' ? it.full : it.label;
+const placeStats = () => S.places || (S.places = { recent: [] });
+
+// spec: { kind, title, eyebrow, items, map, key, st, back }
+function openPqSetup(spec) {
+  const kind = spec.kind, n = spec.items.length;
+  const lengths = [...new Set([10, 20, n].filter(v => v <= n))].sort((a, b) => a - b);
+  let len = n <= 15 ? n : lengths.includes(pqSetup.length) ? pqSetup.length : 20;
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  const cur = () => pqSetup.mode[kind];
+  const start = () => { close(); pqSetup.length = len; startPq(spec, cur(), len); };
+  const draw = () => {
+    bg.innerHTML = `<div class="modal" role="dialog" aria-label="Round setup">
+      <div><div class="eyebrow">${h(spec.eyebrow)} · ${n} ${kind === 'counties' ? h(n === 1 ? CO.states[spec.st].u : CO.states[spec.st].us) : 'cities'}</div><h2>${h(spec.title)}</h2></div>
+      <div class="mode-list">${Object.entries(PQ_MODES).map(([id, m]) => `<button class="mode ${cur() === id ? 'on' : ''}" data-mode="${id}"><span class="k">${m.key}</span><span><div class="t">${m.name}</div><div class="d">${h(m.d[kind])}</div></span><span class="xp">×${m.mult} XP</span></button>`).join('')}</div>
+      <div class="row"><span class="muted">Questions</span><div class="chips">${lengths.map(v => `<button class="chip ${len === v ? 'on' : ''}" data-len="${v}">${v === n ? 'All ' + v : v}</button>`).join('')}</div></div>
+      <div class="row end"><button class="btn ghost" id="cancel">Cancel</button><button class="btn primary lg" id="start">Start round</button></div>
+    </div>`;
+    $$('.mode', bg).forEach(b => b.addEventListener('click', () => { pqSetup.mode[kind] = b.dataset.mode; draw(); }));
+    $$('[data-len]', bg).forEach(b => b.addEventListener('click', () => { len = +b.dataset.len; draw(); }));
+    $('#cancel', bg).addEventListener('click', close);
+    $('#start', bg).addEventListener('click', start);
+  };
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'Enter') { e.preventDefault(); start(); } else { const m = Object.entries(PQ_MODES).find(([, x]) => x.key === e.key); if (m) { pqSetup.mode[kind] = m[0]; draw(); } } };
+  const close = () => { bg.remove(); document.removeEventListener('keydown', onKey, true); };
+  bg.addEventListener('click', e => { if (e.target === bg) close(); });
+  document.addEventListener('keydown', onKey, true);
+  draw(); document.body.appendChild(bg);
+}
+
+function startPq(spec, mode, length, fixedQueue) {
+  const kind = spec.kind;
+  if (!spec.items.length) { toast('plain', '✓', 'All caught up', 'Nothing needs review right now'); return; }
+  const n = fixedQueue ? fixedQueue.length : Math.max(1, Math.min(length, spec.items.length * 3));
+  pq = { spec, kind, mode, total: n, queue: fixedQueue ? shuffle(fixedQueue) : buildQueue(spec.items, n, kind), idx: 0, answered: 0, correct: 0, streak: 0, bestStreak: 0, xp: 0, missed: [], perfect: true, done: false, start: Date.now(), qStart: 0, current: null, options: [], answeredCurrent: false, unlocked: [], map: null, mapKind: null, length };
+  if (spec.key) { const c = S.cats['pq:' + spec.key] || (S.cats['pq:' + spec.key] = { plays: 0, best: 0, perfect: 0 }); c.plays++; }
+  if (kind === 'counties' && spec.st) { const p = placeStats(); p.recent = [spec.st, ...p.recent.filter(x => x !== spec.st)].slice(0, 6); }
+  S.totals.sessions++; S.modes['pq-' + mode] = (S.modes['pq-' + mode] || 0) + 1; save();
+  pqPrep(); go('pq');
+}
+// Wrong options: the nearest places, so you learn the neighbourhood.
+function pqDistractors(it, kind) {
+  const near = list => list.filter(x => x.id !== it.id && pqLabel(x, kind) !== pqLabel(it, kind)).map(x => ({ x, d: d3.geoDistance(x.c, it.c) })).sort((a, b) => a.d - b.d).map(o => o.x);
+  const out = [];
+  if (kind === 'counties') {
+    out.push(...shuffle(near(countiesOf(it.st)).slice(0, 7)).slice(0, 3));
+  } else {
+    const pool = pq.spec.items.length >= 4 ? pq.spec.items : CITIES.filter(c => c.home === it.home);
+    const ns = near(pool);
+    out.push(...shuffle(ns.slice(0, 5)).slice(0, 2));
+    const rest = shuffle(ns.filter(x => !out.includes(x)));
+    while (out.length < 3 && rest.length) out.push(rest.shift());
+  }
+  return out;
+}
+const pqMapFor = it => pq.kind === 'counties' ? 'county:' + it.st : (pq.spec.map || it.home);
+function pqPrep() {
+  const s = pq;
+  s.current = s.queue[s.idx]; s.answeredCurrent = false; s.qStart = Date.now();
+  s.options = s.mode === 'name' ? shuffle([s.current, ...pqDistractors(s.current, s.kind)]) : [];
+}
+function pqNext() {
+  const s = pq; if (!s || s.done) return;
+  if (s.idx >= s.queue.length) return endPq();
+  pqPrep(); renderPq();
+}
+function renderPq() {
+  const s = pq; if (!s) return go('play');
+  const it = s.current, M = PQ_MODES[s.mode];
+  const worldCity = s.kind === 'cities' && !it.us;
+  const prompt = s.mode === 'find'
+    ? `<div class="map-prompt"><div style="text-align:center"><div class="eyebrow">Find</div><h2>${h(pqFull(it, s.kind))}</h2>${worldCity ? `<div class="muted">${h(it.place)}</div>` : ''}</div></div>`
+    : `<div class="map-prompt"><div style="text-align:center"><div class="eyebrow">${s.mode === 'type' ? 'Type the name of the' : 'Which is the'} highlighted ${s.kind === 'counties' ? h(CO.states[it.st].u) : 'city'}?</div></div></div>`;
+  const below = s.mode === 'name'
+    ? `<div class="options pq-opts">${s.options.map((o, i) => `<button class="opt" data-id="${o.id}"><span class="key">${i + 1}</span><span>${h(pqLabel(o, s.kind))}</span></button>`).join('')}</div>`
+    : s.mode === 'type' ? `<div class="type-row"><input id="typeIn" type="text" autocomplete="off" spellcheck="false" placeholder="Type the name and press Enter"><button class="btn" id="hintBtn" title="Reveal the first letter (half XP)">Hint</button><button class="btn ghost" id="giveUp">Give up</button></div><div class="hint-line" id="hintLine"></div>` : '';
+  main.innerHTML = `<div class="quiz map-quiz ${s.mode === 'find' ? '' : 'pq-short'}">
+    <div class="quiz-top">
+      <div><div class="eyebrow">${h(s.spec.eyebrow)} · ${h(s.spec.title)} · ${M.name}</div>
+        <div class="meta"><span>Question <b>${s.idx + 1}</b>/${s.total}</span><span>Correct <b>${s.correct}</b></span><span>Round XP <b>${s.xp}</b></span></div></div>
+      <div class="row"><span class="streak-pill ${s.streak >= 5 ? 'hot' : ''}">🔥 ${s.streak}</span><button class="btn ghost sm" id="quit">Quit</button></div>
+    </div>
+    <div class="progress"><i style="width:${100 * s.idx / s.total}%"></i></div>
+    ${prompt}
+    <div id="mapSlot">${s.mode === 'find' ? '<div class="map-fb" id="fb"></div>' : ''}</div>
+    ${below}
+    ${s.mode === 'find' ? '' : '<div id="fb" class="pq-fb"></div>'}
+    <div class="hint">${s.mode === 'find' ? 'Click to answer · drag to move · scroll to zoom' : s.mode === 'type' ? '<kbd>Enter</kbd> to answer' : '<kbd>1</kbd>–<kbd>4</kbd> to answer'} · <kbd>Esc</kbd> to quit</div>
+  </div>`;
+  $('#quit').addEventListener('click', () => endPq());
+  $$('.opt').forEach(b => b.addEventListener('click', () => pqAnswer(b.dataset.id)));
+  pqMount();
+  if (s.mode === 'type') {
+    const inp = $('#typeIn'); inp.focus();
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (s.answeredCurrent) pqAdvance(); else pqTyped(inp.value); } });
+    $('#hintBtn').addEventListener('click', () => { s.hinted = true; const t = pqLabel(it, s.kind); $('#hintLine').textContent = t[0].toUpperCase() + t.slice(1).replace(/[^\s\-]/g, '•'); inp.focus(); });
+    $('#giveUp').addEventListener('click', () => pqAnswer(null, 'gave up'));
+  }
+  s.hinted = false;
+}
+function pqMount() {
+  const s = pq, it = s.current, mk = pqMapFor(it);
+  if (!s.map || s.mapKind !== mk) {
+    if (s.map) s.map.destroy();
+    const items = s.spec.items.filter(x => pqMapFor(x) === mk);
+    const isC = s.kind === 'counties';
+    s.map = FMMap.create({
+      kind: mk, pool: items.map(x => x.id), onPick: pqPick,
+      points: isC ? null : items.map(x => ({ id: x.id, c: x.c, n: x.label })),
+      allLand: !isC, pointsOnly: !isC, padBottom: s.mode === 'find' ? 84 : 0,
+      lines: mk.startsWith('county:') ? regionLines(mk.slice(7)) : null,
+    });
+    s.mapKind = mk;
+  } else {
+    s.map.clearResult(); s.map.setLabels(null);
+    // flat maps go back to the area's framing; the globe turns to the city instead (below)
+    if (mk !== 'world' ? !s.map.atHome() : s.map.zoomedIn() && s.mode === 'find') s.map.goHome(350);
+  }
+  s.map.setMarks(s.mode === 'find' ? null : { [it.id]: '--accent' });
+  $('#mapSlot').prepend(s.map.el);
+  s.map.resize();
+  if (s.mode !== 'find' && mk === 'world') setTimeout(() => s.map && s.map.flyTo(it.id, { zoom: false }), 30);
+}
+function pqPick(hitInfo) {
+  const s = pq; if (!s || s.mode !== 'find' || s.answeredCurrent || s.done) return;
+  const it = s.current, correct = hitInfo.ids.includes(it.id);
+  pqAnswer(correct ? it.id : hitInfo.ids[0], null, hitInfo.index);
+}
+function pqTyped(text) {
+  const s = pq; if (!s || s.answeredCurrent || !text.trim()) return;
+  const t = normalize(text).replace(/ (county|parish|borough|census area|municipio|city and borough)$/, '');
+  const score = it => { let best = Infinity; it.answers.forEach(a => { const n = normalize(a); const tol = n.length >= 10 ? 2 : n.length >= 5 ? 1 : 0; const d = n === t ? 0 : lev(t, n); if (d <= tol) best = Math.min(best, d); }); return best; };
+  const d = score(s.current);
+  if (d < Infinity) return pqAnswer(s.current.id, null, null, d > 0 ? { typed: text.trim(), proper: pqLabel(s.current, s.kind) } : null);
+  const pool = s.kind === 'counties' ? countiesOf(s.current.st) : CITIES;
+  const other = pool.find(x => x.id !== s.current.id && score(x) === 0);
+  pqAnswer(other ? other.id : null, text.trim());
+}
+const pqItem = (id, kind) => !id ? null : kind === 'counties' ? (CO_GEOMS[id.slice(0, 2)] ? countyById(id) : null) : CITY_BY_ID[id] || null;
+function pqAnswer(pickedId, typedText, badIndex, spell) {
+  const s = pq; if (!s || s.answeredCurrent || s.done) return;
+  s.answeredCurrent = true;
+  const it = s.current, M = PQ_MODES[s.mode], ms = Date.now() - s.qStart;
+  const correct = pickedId === it.id;
+  const { comeback } = recordAnswer(it, correct, pickedId, ms, s.kind);
+  s.answered++; S.totals.answered++; touchDay();
+  let gain = 0;
+  if (correct) {
+    s.correct++; s.streak++; s.bestStreak = Math.max(s.bestStreak, s.streak); S.totals.correct++; S.bestStreak = Math.max(S.bestStreak, s.streak);
+    gain = Math.round((10 + Math.min(s.streak, 10) * 2 + (ms < (s.mode === 'find' ? 5000 : 3000) ? 5 : 0)) * M.mult * (s.hinted ? 0.5 : 1));
+    if (ms < 2000) S.totals.fastCorrect++;
+    if (s.kind === 'counties') S.totals.countyCorrect = (S.totals.countyCorrect || 0) + 1; else S.totals.cityCorrect = (S.totals.cityCorrect || 0) + 1;
+    s.xp += gain; addXp(gain); sound('good');
+  } else { s.streak = 0; s.perfect = false; sound('bad'); }
+  save();
+  const picked = pqItem(pickedId, s.kind);
+  // the map: the answer in green, a wrong click in red, both named
+  s.map.setMarks(null);
+  s.map.showResult(it.id, badIndex ?? (picked && !correct ? s.map.indexOf(picked.id) : null));
+  const lab = { [it.id]: pqLabel(it, s.kind) }; if (picked && !correct) lab[picked.id] = pqLabel(picked, s.kind);
+  s.map.setLabels(lab);
+  if (!correct && s.mapKind === 'world') s.map.flyTo(it.id, { zoom: false });
+  $$('.opt').forEach(b => { b.disabled = true; if (b.dataset.id === it.id) b.classList.add('correct'); else if (b.dataset.id === pickedId) b.classList.add('wrong'); else b.classList.add('dim'); });
+  if (s.mode === 'type') { $('#hintBtn').disabled = true; $('#giveUp').disabled = true; }
+  const st = stat(K(s.kind, it));
+  const where = s.kind === 'counties' ? `${it.full}, ${CO.states[it.st].n}` : `${it.label}${it.label.includes(',') ? '' : ', ' + it.place}`;
+  let sub;
+  if (correct) sub = (comeback ? 'Comeback! You used to miss this one.' : st.st >= 3 ? `${st.st} in a row on this one.` : st.box >= 4 ? 'Mastered.' : 'Keep it up.') + (s.mode === 'find' ? '' : ` It's ${where}.`);
+  else {
+    sub = `It's ${where}, shown in green.`;
+    const note = picked ? `You ${s.mode === 'find' ? 'clicked' : 'picked'} ${pqFull(picked, s.kind)}` : typedText && typedText !== 'gave up' ? `You typed “${typedText}”` : null;
+    if (note) sub += ' ' + note + '.';
+    s.missed.push({ it, note: note || 'No answer' });
+  }
+  const auto = S.settings.autoAdvance;
+  $('#fb').innerHTML = `<div class="feedback ${correct ? 'good' : 'bad'}">
+    <div><div class="fb-title">${correct ? 'Correct' : 'Not quite'}</div>${correct && spell ? `<div class="fb-spell">Spelled <b>${h(spell.proper)}</b> <span>(you typed “${h(spell.typed)}”)</span></div>` : ''}<div class="fb-sub">${h(sub)}</div></div>
+    <div class="row">${correct ? `<span class="gain">+${gain} XP</span>` : ''}${auto ? '' : '<button class="btn primary" id="next">Next <kbd>Enter</kbd></button>'}</div>
+  </div>`;
+  if (!auto) $('#next').addEventListener('click', pqAdvance);
+  s.unlocked.push(...checkAchievements({ session: s }));
+  let delay = correct ? 1200 : 2800;
+  if (correct && spell) delay = 2200;
+  if (auto) s.advanceTimer = setTimeout(pqAdvance, delay);
+}
+function pqAdvance() { const s = pq; if (!s || s.done) return; clearTimeout(s.advanceTimer); s.idx++; if (s.idx >= s.total) endPq(); else pqNext(); }
+function endPq(abandon = false) {
+  const s = pq; if (!s || s.done) return;
+  s.done = true; clearTimeout(s.advanceTimer);
+  if (s.map) { s.map.destroy(); s.map = null; }
+  S.totals.timeMs += Date.now() - s.start;
+  if (s.spec.key && s.answered >= Math.min(10, s.total)) { const c = S.cats['pq:' + s.spec.key]; if (c) { c.best = Math.max(c.best, pct(s.correct, s.answered)); if (s.perfect && s.answered === s.total) c.perfect++; } }
+  if (s.answered > 0) {
+    const bonus = s.perfect && s.answered >= 8 && s.answered === s.total ? 40 : 0;
+    if (bonus) { s.xp += bonus; addXp(bonus); }
+    s.unlocked.push(...checkAchievements({ session: s, sessionEnd: true }));
+  }
+  save();
+  if (abandon) { pq = null; return; }
+  sound('end'); go('pq-results');
+}
+function renderPqResults() {
+  const s = pq; if (!s) return go('counties');
+  const acc = pct(s.correct, s.answered);
+  const title = s.answered === 0 ? 'Round ended' : s.perfect && s.answered === s.total ? 'Perfect round!' : acc >= 90 ? 'Excellent' : acc >= 70 ? 'Solid work' : acc >= 50 ? 'Getting there' : 'Tough round';
+  const missed = [...new Map(s.missed.map(m => [m.it.id, m.it])).values()];
+  main.innerHTML = `<div class="results">
+    <div class="view-head"><div><div class="eyebrow">${h(s.spec.eyebrow)} · ${h(s.spec.title)} · ${PQ_MODES[s.mode].name}</div><h1>${title}</h1></div></div>
+    <div class="score-card">
+      <div class="ring" style="--p:${acc}"><div>${acc}%</div></div>
+      <div class="tiles">
+        <div class="tile"><div class="v num">${s.correct}<span class="muted" style="font-size:16px">/${s.answered}</span></div><div class="l">Correct</div></div>
+        <div class="tile gold"><div class="v num">+${s.xp}</div><div class="l">XP earned</div></div>
+        <div class="tile"><div class="v num">${s.bestStreak}</div><div class="l">Best streak</div></div>
+        <div class="tile"><div class="v num">${fmtTime(Date.now() - s.start)}</div><div class="l">Time</div></div>
+      </div>
+    </div>
+    ${s.unlocked.length ? `<div class="section"><div class="eyebrow">Unlocked this round</div><div class="unlocks">${s.unlocked.map(a => `<div class="unlock"><span class="ico">${a.icon}</span><div><b>${h(a.name)}</b><div class="muted" style="font-size:13px">${h(a.desc)}</div></div></div>`).join('')}</div></div>` : ''}
+    <div class="row">
+      <button class="btn primary lg" id="again">Play again</button>
+      ${missed.length ? `<button class="btn lg" id="replayMissed">Retry the ${missed.length} missed</button>` : ''}
+      <button class="btn ghost lg" id="back">Back</button>
+    </div>
+    ${s.missed.length ? `<div class="section"><div class="eyebrow">Missed this round</div><div class="miss-list">${s.missed.map(m => { const ms = masteryOf(stat(K(s.kind, m.it))); return `<div class="miss pq-miss"><div><div class="n">${h(pqFull(m.it, s.kind))}</div><div class="s">${h(m.note)}</div></div><span class="pill ${MASTERY_CLASS[ms]}">${MASTERY_LABEL[ms]}</span></div>`; }).join('')}</div></div>` : '<p class="muted">No misses. Nothing to retry.</p>'}
+  </div>`;
+  const { spec, mode, length } = s;
+  $('#again').addEventListener('click', () => startPq(spec, mode, length));
+  $('#back').addEventListener('click', () => { pq = null; spec.back(); });
+  if ($('#replayMissed')) $('#replayMissed').addEventListener('click', () => startPq(spec, mode, missed.length, missed));
+}
+
+// Maps on the Counties/Cities screens (not in a quiz) are thrown away when the view changes.
+let viewMaps = [];
+const killViewMaps = () => { viewMaps.forEach(m => m.destroy()); viewMaps = []; };
+const stateMastery = st => { const l = ctyKeyed(st); return { n: l.length, m: countMasteredK(l, 'counties'), seen: l.some(x => stat(K('counties', x))?.s) }; };
+
+function renderCounties() {
+  killViewMaps();
+  if (!CO_OK) { main.innerHTML = `<div class="view"><div class="view-head"><div><h1>Counties</h1></div></div><p class="map-unavailable">The county map did not load. Reinstalling Flag Master should fix this.</p></div>`; return; }
+  const recent = placeStats().recent.filter(st => CO.states[st]);
+  const quick = [...new Set([...recent, '54'])].slice(0, 6);
+  const total = CO_STATES.reduce((a, st) => a + CO_GEOMS[st].length, 0);
+  const mastered = CO_STATES.reduce((a, st) => a + stateMastery(st).m, 0);
+  main.innerHTML = `<div class="view cty-hub">
+    <div class="view-head"><div><h1>Counties</h1><p>Pick a state on the map. Each state is split into small areas, so you can learn a handful of counties at a time.</p></div>
+      <div class="triv-sum"><span><b>${mastered.toLocaleString()}</b>/${total.toLocaleString()} counties mastered</span></div></div>
+    <div class="cty-jump">
+      <div class="cty-search"><input id="stIn" type="text" autocomplete="off" spellcheck="false" placeholder="Jump to a state…"><div class="sugg" id="stSugg"></div></div>
+      <div class="chips">${quick.map(st => { const m = stateMastery(st); return `<button class="chip" data-st="${st}">${h(CO.states[st].n)}${m.seen ? ` <span class="muted">${pct(m.m, m.n)}%</span>` : ''}</button>`; }).join('')}</div>
+    </div>
+    <div class="cty-usmap" id="usMap"></div>
+    <div class="legend"><span><i style="background:var(--map-land)"></i>Not started</span><span><i style="background:var(--info)"></i>Started</span><span><i style="background:var(--good)"></i>Half mastered</span><span><i style="background:var(--accent)"></i>All mastered</span></div>
+    <details class="cty-all"><summary>All states, A to Z</summary><div class="cty-grid">${CO_STATES.map(st => { const m = stateMastery(st); return `<button class="cty-st" data-st="${st}"><span>${h(CO.states[st].n)}</span><span class="muted">${m.seen ? pct(m.m, m.n) + '%' : m.n}</span></button>`; }).join('')}</div></details>
+  </div>`;
+  const open = st => { if (st && CO.states[st]) { countyView.st = st; countyView.sel = null; go('county-state'); } };
+  $$('[data-st]').forEach(b => b.addEventListener('click', () => open(b.dataset.st)));
+  const pool = CO_STATES.map(st => ({ id: st, name: CO.states[st].n, aliases: [CO.states[st].ab] }));
+  attachSuggest($('#stIn'), $('#stSugg'), pool, f => open(f.id), { flags: false });
+  $('#stIn').addEventListener('keydown', e => { if (e.key === 'Enter') { const f = pool.find(x => normalize(x.name).startsWith(normalize(e.target.value)) || normalize(x.aliases[0]) === normalize(e.target.value)); if (f) open(f.id); } });
+  // U.S. map coloured by progress; click a state to open it
+  const ids = universe('map').filter(f => FMMap.mapFor(f.id) === 'us').map(f => f.id);
+  const m = FMMap.create({ kind: 'us', pool: ids, onPick: hit => { const st = stateByName(hit.name); if (st) open(st); else toast('plain', 'ℹ️', hit.name, 'No counties to learn here'); },
+    hoverLabel: (id, name) => { const st = stateByName(name); if (!st) return name; const sm = stateMastery(st); return `${name} · ${sm.n} ${CO.states[st].us}${sm.seen ? ` · ${pct(sm.m, sm.n)}% mastered` : ''}`; } });
+  const marks = {};
+  universe('map').filter(f => FMMap.mapFor(f.id) === 'us').forEach(f => { const st = stateByName(f.name); if (!st) return; const sm = stateMastery(st); if (sm.m === sm.n) marks[f.id] = '--accent'; else if (sm.m * 2 >= sm.n) marks[f.id] = '--good'; else if (sm.seen) marks[f.id] = '--info'; });
+  m.setMarks(marks);
+  viewMaps.push(m); $('#usMap').appendChild(m.el); m.resize();
+}
+
+let countyView = { st: '54', sel: null, names: false };
+function countySpec(st, ri) {
+  const S0 = CO.states[st];
+  if (ri === 'all') return { kind: 'counties', st, title: `All of ${S0.n}`, eyebrow: 'Counties', items: countiesOf(st), key: `cty:${st}:all`, back: () => go('county-state') };
+  if (ri === 'review') { const now = Date.now(); return { kind: 'counties', st, title: `${S0.n} review`, eyebrow: 'Counties', items: countiesOf(st).filter(c => needsWork(stat(K('counties', c)), now)), key: null, back: () => go('county-state') }; }
+  const r = S0.r[ri];
+  return { kind: 'counties', st, title: r[0], eyebrow: `Counties · ${S0.n}`, items: regionItems(st, ri), key: `cty:${st}:${ri}`, back: () => go('county-state') };
+}
+function renderCountyState() {
+  killViewMaps();
+  if (!CO_OK) return go('counties');
+  const st = countyView.st, S0 = CO.states[st], list = countiesOf(st);
+  const now = Date.now(), review = list.filter(c => needsWork(stat(K('counties', c)), now));
+  const sm = stateMastery(st);
+  const sel = countyView.sel;
+  const rows = S0.r.map((r, i) => {
+    const items = regionItems(st, i), c = summarize(items, 'counties'), info = S.cats[`pq:cty:${st}:${i}`];
+    const sub = r[2] && !r[0].includes(r[2].replace(/ area$|^around /g, '').replace(/ County$| Parish$/, '')) ? r[2] : '';
+    return `<div class="cst-row ${sel === i ? 'on' : ''}" data-ri="${i}" role="button" tabindex="0">
+      ${miniMap(st, i)}
+      <div class="cst-txt"><div class="n">${h(r[0])}</div><div class="d">${items.length} ${h(S0.us)}${sub ? ' · ' + h(sub) : ''}${info?.best ? ` · best ${info.best}%` : ''}</div>${masteryBar(items, 'counties')}</div>
+      <button class="btn sm primary cst-play" data-play="${i}" title="Quiz this area">Play</button>
+    </div>`;
+  }).join('');
+  const selInfo = sel == null
+    ? `<div class="cst-info-t"><b>${h(S0.n)}</b> <span class="muted">· ${list.length} ${h(S0.us)} in ${S0.r.length} area${S0.r.length > 1 ? 's' : ''}</span></div><div class="muted cst-tip">Hover or tap a ${h(S0.u)} to see its name. Pick an area to zoom in.</div>`
+    : `<div class="cst-info-t"><b>${h(S0.r[sel][0])}</b> <span class="muted">· ${S0.r[sel][1].length} ${h(S0.us)}</span></div><div class="row"><button class="btn sm" id="cstNames">${countyView.names ? 'Hide names' : 'Show names'}</button><button class="btn sm primary" id="cstPlay">Quiz this area</button></div>`;
+  main.innerHTML = `<div class="view cst-view">
+    <div class="view-head"><div><button class="btn ghost sm cst-back" id="cstBack">← All states</button><h1>${h(S0.n)}</h1><p>${sm.m}/${sm.n} ${h(S0.us)} mastered${st === '54' ? ' · areas follow the state\'s travel regions' : ''}</p></div>
+      <div class="row"><button class="btn" id="cstReview" ${review.length ? '' : 'disabled'}>Review ${review.length ? `(${review.length})` : ''}</button><button class="btn" id="cstAll">Whole state</button></div></div>
+    <div class="cst">
+      <div class="cst-mapcol"><div class="cst-map" id="cstMap"></div><div class="cst-info" id="cstInfo">${selInfo}</div></div>
+      <div class="cst-list" id="cstList">${rows}</div>
+    </div>
+  </div>`;
+  $('#cstBack').addEventListener('click', () => go('counties'));
+  $('#cstAll').addEventListener('click', () => openPqSetup(countySpec(st, 'all')));
+  $('#cstReview').addEventListener('click', () => startPq(countySpec(st, 'review'), pqSetup.mode.counties, 20));
+  const select = ri => { countyView.sel = countyView.sel === ri ? null : ri; renderCountyState(); };
+  $$('.cst-row').forEach(el => {
+    el.addEventListener('click', e => { if (e.target.closest('[data-play]')) return; select(+el.dataset.ri); });
+    el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(+el.dataset.ri); } });
+  });
+  $$('[data-play]').forEach(b => b.addEventListener('click', () => openPqSetup(countySpec(st, +b.dataset.play))));
+  if (sel != null) {
+    $('#cstPlay').addEventListener('click', () => openPqSetup(countySpec(st, sel)));
+    $('#cstNames').addEventListener('click', () => { countyView.names = !countyView.names; renderCountyState(); });
+  }
+  // the map: hover for names; the selected area is lit, the rest dimmed
+  const inSel = sel == null ? list : regionItems(st, sel);
+  const m = FMMap.create({ kind: 'county:' + st, pool: inSel.map(c => c.id), lines: regionLines(st),
+    hoverLabel: id => { const c = countyById(id); return c ? c.full + (S0.r.length > 1 ? ' · ' + S0.r[c.region][0] : '') : null; },
+    onPick: hit => {
+      const c = countyById(hit.ids[0]); if (!c) return;
+      if (countyView.sel !== c.region) { countyView.sel = c.region; countyView.tapped = c.id; renderCountyState(); return; }
+      countyView.tapped = c.id; showTapped();
+    } });
+  const showTapped = () => {
+    const c = countyView.tapped && countyById(countyView.tapped);
+    const lab = {}; if (countyView.names && sel != null) inSel.forEach(x => lab[x.id] = x.name);
+    if (c) lab[c.id] = c.name;
+    m.setLabels(lab); m.setMarks(c ? { [c.id]: '--accent' } : null);
+  };
+  viewMaps.push(m); $('#cstMap').appendChild(m.el); m.resize();
+  showTapped();
+  if (sel != null) setTimeout(() => m.fitTo(inSel.map(c => c.id), 500), 30);
+  const row = $(`.cst-row[data-ri="${sel}"]`); if (row) row.scrollIntoView({ block: 'nearest' });
+}
+
+function citySpec(setId) {
+  if (setId === 'review') { const now = Date.now(); return { kind: 'cities', title: 'Smart Review', eyebrow: 'Cities', items: CITIES.filter(c => needsWork(stat(K('cities', c)), now)), map: null, key: null, back: () => go('cities') }; }
+  const cs = citySet(setId);
+  return { kind: 'cities', title: cs.name, eyebrow: 'Cities', items: citiesIn(setId), map: cs.map, key: 'city:' + setId, back: () => go('cities') };
+}
+function renderCities() {
+  const now = Date.now(), review = CITIES.filter(c => needsWork(stat(K('cities', c)), now));
+  const sections = [...new Set(CITY_SETS.map(s => s.section))];
+  const card = cs => {
+    const items = citiesIn(cs.id), c = summarize(items, 'cities'), info = S.cats['pq:city:' + cs.id];
+    return `<button class="cat city-card" data-set="${cs.id}">
+      <div class="city-ico">${cs.icon}</div>
+      <div><div class="name">${h(cs.name)}</div><div class="desc">${h(cs.desc)}</div></div>
+      ${masteryBar(items, 'cities')}
+      <div class="meta"><span><b>${c.mastered + c.known}</b>/${items.length} mastered</span><span>${info && info.best ? `best ${info.best}%` : info ? 'played' : 'not played'}</span></div>
+    </button>`;
+  };
+  main.innerHTML = `<div class="view">
+    <div class="view-head"><div><h1>Cities</h1><p>Big cities as dots on the map. Find the right dot, or name the one that lights up.</p></div></div>
+    <div class="hero">
+      <div><div class="eyebrow">Smart Review</div><h2>${review.length ? `${review.length} cit${review.length === 1 ? 'y needs' : 'ies need'} work` : 'Nothing is due for review'}</h2>
+        <p class="muted">${review.length ? 'The ones you keep missing, plus anything due for a refresher.' : 'Play a few rounds and your weak spots will show up here.'}</p></div>
+      <div style="display:grid;gap:10px;justify-items:end"><div class="big">${review.length}</div><button class="btn primary lg" id="reviewBtn" ${review.length ? '' : 'disabled'}>Review now</button></div>
+    </div>
+    ${sections.map(sec => `<div class="section"><div class="eyebrow">${h(sec)}</div><div class="cat-grid">${CITY_SETS.filter(s => s.section === sec).map(card).join('')}</div></div>`).join('')}
+  </div>`;
+  $('#reviewBtn').addEventListener('click', () => startPq(citySpec('review'), pqSetup.mode.cities, 20));
+  $$('[data-set]').forEach(b => b.addEventListener('click', () => openPqSetup(citySpec(b.dataset.set))));
+}
+
+// ---------- CLUES: GeoGuessr-style hints, turned into quizzes ----------
+// Decks come from clues.js (FM_CLUE_DECKS), drawings from clue-art.js (FM_CLUE_ART).
+// An item is one clue (a drawing, a word, a code) and the countries it points to.
+// Mastery is kept per item under 'clue:<deck>:<countries>'.
+const CLUE_SECTIONS = window.FM_CLUE_SECTIONS || [];
+const clueCountry = cc => FLAG_BY_ID['world:' + cc] || FLAG_BY_ID['terr:' + cc] || FLAG_BY_ID['uk:gb-' + cc] || null;
+const CLUE_DECKS = (window.FM_CLUE_DECKS || []).map(d => {
+  const seen = {};
+  const items = d.items.map(raw => {
+    const o = Array.isArray(raw) ? { c: raw[0], v: raw[1], n: raw[2] } : raw;
+    const c = (Array.isArray(o.c) ? o.c : String(o.c).split(' ')).filter(cc => clueCountry(cc));
+    let id = d.id + ':' + c.join('-');
+    if (seen[id]) id += '#' + (++seen[id]); else seen[id] = 1;
+    return { id, deck: d.id, c, v: o.v, art: o.art || null, n: o.n || '', alt: o.alt || '', key: o.art ? JSON.stringify(o.art) : String(o.v) };
+  }).filter(it => it.c.length);
+  const byKey = {};
+  items.forEach(it => { const set = byKey[it.key] || (byKey[it.key] = new Set()); it.c.forEach(cc => set.add(cc)); });
+  const countries = [...new Set(items.flatMap(it => it.c))];
+  return { ...d, items, byKey, countries, modes: d.modes || ['guess', 'spot', 'type'] };
+}).filter(d => d.items.length >= 2);
+const CLUE_ITEMS = CLUE_DECKS.flatMap(d => d.items);
+const clueDeck = id => CLUE_DECKS.find(d => d.id === id);
+const CLUE_BY_ID = Object.fromEntries(CLUE_ITEMS.map(it => [it.id, it]));
+const clueAccepted = it => [...clueDeck(it.deck).byKey[it.key]];
+const CLUE_MODES = {
+  guess: { key: '1', name: 'Guess the country', mult: 1.2, d: 'See the clue, pick the country it belongs to.' },
+  spot: { key: '2', name: 'Spot the clue', mult: 1.2, d: 'See a country, pick its clue from the options.' },
+  type: { key: '3', name: 'Type the country', mult: 1.6, d: 'See the clue, type the country. Spelling is forgiving.' },
+};
+const clueModeName = (d, m) => (d.modeNames && d.modeNames[m]) || CLUE_MODES[m].name;
+const clueModeDesc = (d, m) => (d.modeDesc && d.modeDesc[m]) || CLUE_MODES[m].d;
+let cq = null, cqSetup = { mode: {}, length: 20 }, clueLearn = { deck: null, q: '' };
+
+// The clue itself: a drawing, or a word/code set in a sign-like box.
+function clueHtml(it, size = 'big') {
+  const d = clueDeck(it.deck);
+  if (it.art && window.FM_CLUE_ART) return `<div class="clue-art ${size}">${FM_CLUE_ART.render(it.art)}</div>`;
+  const style = d.style || 'text';
+  return `<div class="clue-word ${style} ${size}"${it.alt ? ` title="${h(it.alt)}"` : ''}><span>${h(it.v)}</span></div>`;
+}
+const flagChip = (f, cls = '') => `<span class="clue-cc ${cls}"><img src="${f.src}" alt="">${h(f.name)}</span>`;
+
+function clueSpec(deckId) {
+  if (deckId === 'review') { const now = Date.now(); return { id: 'review', name: 'Smart Review', items: CLUE_ITEMS.filter(it => needsWork(stat('clue:' + it.id), now)), modes: ['guess', 'spot', 'type'] }; }
+  const d = clueDeck(deckId);
+  return { id: d.id, name: d.name, items: d.items, modes: d.modes, deck: d };
+}
+function openClueSetup(deckId) {
+  const spec = clueSpec(deckId), d = spec.deck || {}, n = spec.items.length;
+  const lengths = [...new Set([10, 20, 30].filter(v => v <= Math.max(10, n * 2)))];
+  let len = lengths.includes(cqSetup.length) ? cqSetup.length : lengths[lengths.length - 1];
+  const cur = () => spec.modes.includes(cqSetup.mode[spec.id]) ? cqSetup.mode[spec.id] : spec.modes[0];
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  const start = () => { close(); cqSetup.length = len; startCq(spec, cur(), len); };
+  const draw = () => {
+    bg.innerHTML = `<div class="modal" role="dialog" aria-label="Round setup">
+      <div><div class="eyebrow">Clues · ${n} card${n === 1 ? '' : 's'}</div><h2>${h(spec.name)}</h2>${d.desc ? `<p class="muted" style="margin-top:4px">${h(d.desc)}</p>` : ''}</div>
+      <div class="mode-list">${spec.modes.map(id => { const m = CLUE_MODES[id]; return `<button class="mode ${cur() === id ? 'on' : ''}" data-mode="${id}"><span class="k">${m.key}</span><span><div class="t">${h(clueModeName(d, id))}</div><div class="d">${h(clueModeDesc(d, id))}</div></span><span class="xp">×${m.mult} XP</span></button>`; }).join('')}</div>
+      <div class="row"><span class="muted">Questions</span><div class="chips">${lengths.map(v => `<button class="chip ${len === v ? 'on' : ''}" data-len="${v}">${v}</button>`).join('')}</div></div>
+      <div class="row end">${spec.deck ? '<button class="btn ghost" id="learn">Browse the cards</button>' : ''}<button class="btn ghost" id="cancel">Cancel</button><button class="btn primary lg" id="start">Start round</button></div>
+    </div>`;
+    $$('.mode', bg).forEach(b => b.addEventListener('click', () => { cqSetup.mode[spec.id] = b.dataset.mode; draw(); }));
+    $$('[data-len]', bg).forEach(b => b.addEventListener('click', () => { len = +b.dataset.len; draw(); }));
+    $('#cancel', bg).addEventListener('click', close);
+    $('#start', bg).addEventListener('click', start);
+    $('#learn', bg)?.addEventListener('click', () => { close(); clueLearn = { deck: spec.id, q: '' }; go('clue-learn'); });
+  };
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'Enter') { e.preventDefault(); start(); } else { const m = spec.modes.find(x => CLUE_MODES[x].key === e.key); if (m) { cqSetup.mode[spec.id] = m; draw(); } } };
+  const close = () => { bg.remove(); document.removeEventListener('keydown', onKey, true); };
+  bg.addEventListener('click', e => { if (e.target === bg) close(); });
+  document.addEventListener('keydown', onKey, true);
+  draw(); document.body.appendChild(bg);
+}
+
+function startCq(spec, mode, length, fixedQueue) {
+  if (!spec.items.length) { toast('plain', '✓', 'All caught up', 'Nothing needs review right now'); return; }
+  // Smart Review mixes decks, so each card falls back to a mode its deck allows.
+  const n = fixedQueue ? fixedQueue.length : Math.max(1, Math.min(length, spec.items.length * 3));
+  cq = { spec, mode, total: n, queue: fixedQueue ? shuffle(fixedQueue) : buildQueue(spec.items, n, 'clues'), idx: 0, answered: 0, correct: 0, streak: 0, bestStreak: 0, xp: 0, missed: [], perfect: true, done: false, start: Date.now(), qStart: 0, current: null, options: [], answeredCurrent: false, unlocked: [], length };
+  if (spec.deck) { const c = S.cats['clue:' + spec.id] || (S.cats['clue:' + spec.id] = { plays: 0, best: 0, perfect: 0 }); c.plays++; }
+  S.totals.sessions++; S.modes['clue-' + mode] = (S.modes['clue-' + mode] || 0) + 1; save();
+  cqPrep(); go('clue-quiz');
+}
+function cqModeFor(it) { const d = clueDeck(it.deck); return d.modes.includes(cq.mode) ? cq.mode : d.modes[0]; }
+// Wrong countries: others from the same deck (the look-alikes), leaning to the answer's own region.
+function cqCountryOptions(it, answer) {
+  const d = clueDeck(it.deck), ok = new Set(clueAccepted(it));
+  let pool = d.countries.filter(cc => !ok.has(cc));
+  if (pool.length < 3) pool = D.countries.map(f => f.code).filter(cc => !ok.has(cc) && clueCountry(cc));
+  const reg = clueCountry(answer).region;
+  const near = shuffle(pool.filter(cc => clueCountry(cc).region === reg)), far = shuffle(pool.filter(cc => clueCountry(cc).region !== reg));
+  const out = [];
+  while (out.length < 3 && (near.length || far.length)) out.push((Math.random() < 0.65 && near.length) || !far.length ? near.shift() : far.shift());
+  return shuffle([answer, ...out]);
+}
+// Wrong clues: other clues in the deck that do not belong to the shown country.
+function cqClueOptions(it, shown) {
+  const d = clueDeck(it.deck), used = new Set([it.key]), out = [];
+  for (const o of shuffle(d.items)) {
+    if (out.length >= 3) break;
+    if (used.has(o.key) || d.byKey[o.key].has(shown)) continue;
+    used.add(o.key); out.push(o);
+  }
+  const all = [it, ...out];
+  return d.fixedOrder ? all.sort((a, b) => a.key.localeCompare(b.key)) : shuffle(all);
+}
+function cqPrep() {
+  const s = cq;
+  s.current = s.queue[s.idx]; s.answeredCurrent = false; s.qStart = Date.now(); s.hinted = false;
+  s.qMode = cqModeFor(s.current);
+  s.shown = pick(s.current.c);
+  s.options = s.qMode === 'guess' ? cqCountryOptions(s.current, s.shown) : s.qMode === 'spot' ? cqClueOptions(s.current, s.shown) : [];
+}
+function renderCq() {
+  const s = cq; if (!s) return go('clues');
+  const it = s.current, d = clueDeck(it.deck), M = CLUE_MODES[s.qMode];
+  const f = clueCountry(s.shown);
+  let body;
+  if (s.qMode === 'spot') {
+    const q = d.spotQ ? d.spotQ.replace('{c}', f.name) : `Which of these is from ${f.name}?`;
+    const visual = s.options.some(o => o.art);
+    body = `<div class="clue-country"><img src="${f.src}" alt=""><div><div class="eyebrow">${h(d.name)}</div><h2>${h(q)}</h2></div></div>
+      <div class="options clue-opts ${visual ? 'visual' : 'words'} n${s.options.length}">${s.options.map((o, i) => `<button class="opt clue-opt" data-id="${o.id}"><span class="key">${i + 1}</span>${clueHtml(o, 'inopt')}</button>`).join('')}</div>`;
+  } else {
+    const q = d.guessQ || 'Which country is this from?';
+    body = `<div class="clue-stage">${clueHtml(it, 'big')}</div>
+      <div class="clue-q"><div class="eyebrow">${h(d.name)}</div><h2>${h(q)}</h2></div>` + (s.qMode === 'type'
+      ? `<div class="hint-line" id="hintLine"></div>
+      <div class="type-row"><input id="typeIn" type="text" autocomplete="off" spellcheck="false" placeholder="Type a country and press Enter"><button class="btn" id="hintBtn" title="Reveal the first letter (half XP)">Hint</button><button class="btn ghost" id="giveUp">Give up</button></div>
+      <div class="sugg" id="sugg"></div>`
+      : `<div class="options clue-countries">${s.options.map((cc, i) => { const o = clueCountry(cc); return `<button class="opt" data-id="${cc}"><span class="key">${i + 1}</span><img class="thumb" src="${o.src}" alt=""><span>${h(o.name)}</span></button>`; }).join('')}</div>`);
+  }
+  main.innerHTML = `<div class="quiz clue-quiz">
+    <div class="quiz-top">
+      <div><div class="eyebrow">Clues · ${h(s.spec.name)} · ${h(clueModeName(d, s.qMode))}</div>
+        <div class="meta"><span>Question <b>${s.idx + 1}</b>/${s.total}</span><span>Correct <b>${s.correct}</b></span><span>Round XP <b>${s.xp}</b></span></div></div>
+      <div class="row"><span class="streak-pill ${s.streak >= 5 ? 'hot' : ''}">🔥 ${s.streak}</span><button class="btn ghost sm" id="quit">Quit</button></div>
+    </div>
+    <div class="progress"><i style="width:${100 * s.idx / s.total}%"></i></div>
+    ${body}
+    <div id="fb"></div>
+    <div class="hint">${s.qMode === 'type' ? '<kbd>Enter</kbd> to answer' : `<kbd>1</kbd>–<kbd>${s.options.length}</kbd> to answer`} · <kbd>Esc</kbd> to quit</div>
+  </div>`;
+  $('#quit').addEventListener('click', () => endCq());
+  $$('.opt').forEach(b => b.addEventListener('click', () => cqAnswer(b.dataset.id)));
+  if (s.qMode === 'type') {
+    const inp = $('#typeIn'); inp.focus();
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (s.answeredCurrent) cqAdvance(); else cqTyped(inp.value); } });
+    attachSuggest(inp, $('#sugg'), [...D.countries, ...D.territories], p => cqTyped(p.name));
+    $('#hintBtn').addEventListener('click', () => { s.hinted = true; const t = f.name; $('#hintLine').textContent = t[0].toUpperCase() + t.slice(1).replace(/[^\s\-]/g, '•'); inp.focus(); });
+    $('#giveUp').addEventListener('click', () => cqAnswer(null, 'gave up'));
+  }
+}
+function cqTyped(text) {
+  const s = cq; if (!s || s.answeredCurrent || !text.trim()) return;
+  const ok = clueAccepted(s.current);
+  for (const cc of ok) { const m = typedMatch(text, clueCountry(cc)); if (m) return cqAnswer(cc, null, m.exact ? null : { typed: text.trim(), proper: m.proper }); }
+  const other = [...D.countries, ...D.territories].find(f => typedMatch(text, f)?.exact);
+  cqAnswer(other ? other.code : null, text.trim());
+}
+function cqAnswer(pickedId, typedText, spell) {
+  const s = cq; if (!s || s.answeredCurrent || s.done) return;
+  s.answeredCurrent = true;
+  const it = s.current, d = clueDeck(it.deck), M = CLUE_MODES[s.qMode], ms = Date.now() - s.qStart;
+  const ok = clueAccepted(it);
+  // spot: the picked clue is right if it is this one, or any clue that also belongs to the shown country
+  const correct = s.qMode === 'spot' ? !!pickedId && (pickedId === it.id || CLUE_BY_ID[pickedId]?.key === it.key) : !!pickedId && ok.includes(pickedId);
+  const { comeback } = recordAnswer(it, correct, pickedId, ms, 'clues');
+  s.answered++; S.totals.answered++; touchDay();
+  let gain = 0;
+  if (correct) {
+    s.correct++; s.streak++; s.bestStreak = Math.max(s.bestStreak, s.streak); S.totals.correct++; S.bestStreak = Math.max(S.bestStreak, s.streak);
+    gain = Math.round((10 + Math.min(s.streak, 10) * 2 + (ms < 4000 ? 5 : 0)) * M.mult * (s.hinted ? 0.5 : 1));
+    if (ms < 2000) S.totals.fastCorrect++;
+    S.totals.clueCorrect = (S.totals.clueCorrect || 0) + 1;
+    s.xp += gain; addXp(gain); sound('good');
+  } else { s.streak = 0; s.perfect = false; sound('bad'); }
+  save();
+  const right = s.qMode === 'spot' ? it.id : (ok.includes(s.shown) ? s.shown : ok[0]);
+  $$('.opt').forEach(b => {
+    b.disabled = true;
+    const isRight = s.qMode === 'spot' ? CLUE_BY_ID[b.dataset.id]?.key === it.key : ok.includes(b.dataset.id);
+    if (isRight) b.classList.add('correct'); else if (b.dataset.id === pickedId) b.classList.add('wrong'); else b.classList.add('dim');
+  });
+  if (s.qMode === 'type') { $('#hintBtn').disabled = true; $('#giveUp').disabled = true; $('#sugg').innerHTML = ''; }
+  // spot: name the countries the wrong picks belong to, so every option teaches something
+  if (s.qMode === 'spot') $$('.opt').forEach(b => { const o = CLUE_BY_ID[b.dataset.id]; if (o && o.key !== it.key) b.insertAdjacentHTML('beforeend', `<span class="clue-owner">${h(clueAccepted(o).slice(0, 3).map(cc => clueCountry(cc).name).join(', '))}${clueAccepted(o).length > 3 ? '…' : ''}</span>`); });
+  const also = ok.filter(cc => cc !== right);
+  const st = stat(K('clues', it));
+  const who = s.qMode === 'spot' ? clueCountry(s.shown).name : clueCountry(right).name;
+  let sub;
+  if (correct) sub = comeback ? 'Comeback! You used to miss this one.' : st.st >= 3 ? `${st.st} in a row on this one.` : st.box >= 4 ? 'Mastered.' : '';
+  else {
+    const picked = s.qMode === 'spot' ? null : pickedId && clueCountry(pickedId);
+    sub = s.qMode === 'spot' ? `${who}'s is the one in green.` : `It's ${who}.` + (picked ? ` You ${typedText ? 'typed' : 'picked'} ${picked.name}.` : typedText && typedText !== 'gave up' ? ` You typed “${typedText}”.` : '');
+    s.missed.push({ it, shown: s.shown, note: picked ? `You picked ${picked.name}` : typedText && typedText !== 'gave up' ? `You typed “${typedText}”` : s.qMode === 'spot' ? 'Picked the wrong clue' : 'No answer' });
+  }
+  const alsoTxt = s.qMode !== 'spot' && also.length ? `Also: ${also.slice(0, 8).map(cc => clueCountry(cc).name).join(', ')}${also.length > 8 ? ` and ${also.length - 8} more` : ''}.` : '';
+  const auto = S.settings.autoAdvance;
+  const hasNote = !!(it.n || alsoTxt);
+  $('#fb').innerHTML = `<div class="feedback ${correct ? 'good' : 'bad'}">
+    <div><div class="fb-title">${correct ? 'Correct' : 'Not quite'}${s.qMode === 'spot' ? '' : ` · ${h(clueCountry(right).name)}`}</div>${correct && spell ? `<div class="fb-spell">Spelled <b>${h(spell.proper)}</b> <span>(you typed “${h(spell.typed)}”)</span></div>` : ''}${sub ? `<div class="fb-sub">${h(sub)}</div>` : ''}
+      ${hasNote ? `<div class="clue-note">${it.n ? `<span class="fact-ico">💡</span>${h(it.n)} ` : ''}${alsoTxt ? `<span class="muted">${h(alsoTxt)}</span>` : ''}</div>` : ''}</div>
+    <div class="row">${correct ? `<span class="gain">+${gain} XP</span>` : ''}${auto ? '' : '<button class="btn primary" id="next">Next <kbd>Enter</kbd></button>'}</div>
+  </div>`;
+  if (!auto) $('#next').addEventListener('click', cqAdvance);
+  s.unlocked.push(...checkAchievements({ session: s }));
+  // notes take a moment to read, and so does seeing who the wrong options belong to
+  let delay = (correct ? 1300 : 3000) + (it.n ? 1500 : 0) + (s.qMode === 'spot' && !correct ? 800 : 0);
+  if (correct && spell) delay += 800;
+  if (auto) s.advanceTimer = setTimeout(cqAdvance, delay);
+}
+function cqAdvance() { const s = cq; if (!s || s.done) return; clearTimeout(s.advanceTimer); s.idx++; if (s.idx >= s.total) endCq(); else { cqPrep(); renderCq(); } }
+function endCq(abandon = false) {
+  const s = cq; if (!s || s.done) return;
+  s.done = true; clearTimeout(s.advanceTimer);
+  S.totals.timeMs += Date.now() - s.start;
+  if (s.spec.deck && s.answered >= Math.min(10, s.total)) { const c = S.cats['clue:' + s.spec.id]; if (c) { c.best = Math.max(c.best, pct(s.correct, s.answered)); if (s.perfect && s.answered === s.total) c.perfect++; } }
+  if (s.answered > 0) {
+    const bonus = s.perfect && s.answered >= 8 && s.answered === s.total ? 40 : 0;
+    if (bonus) { s.xp += bonus; addXp(bonus); }
+    s.unlocked.push(...checkAchievements({ session: s, sessionEnd: true }));
+  }
+  save();
+  if (abandon) { cq = null; return; }
+  sound('end'); go('clue-results');
+}
+function renderCqResults() {
+  const s = cq; if (!s) return go('clues');
+  const acc = pct(s.correct, s.answered);
+  const title = s.answered === 0 ? 'Round ended' : s.perfect && s.answered === s.total ? 'Perfect round!' : acc >= 90 ? 'Excellent' : acc >= 70 ? 'Solid work' : acc >= 50 ? 'Getting there' : 'Tough round';
+  const missed = [...new Map(s.missed.map(m => [m.it.id, m.it])).values()];
+  main.innerHTML = `<div class="results">
+    <div class="view-head"><div><div class="eyebrow">Clues · ${h(s.spec.name)} · ${h(CLUE_MODES[s.mode].name)}</div><h1>${title}</h1></div></div>
+    <div class="score-card">
+      <div class="ring" style="--p:${acc}"><div>${acc}%</div></div>
+      <div class="tiles">
+        <div class="tile"><div class="v num">${s.correct}<span class="muted" style="font-size:16px">/${s.answered}</span></div><div class="l">Correct</div></div>
+        <div class="tile gold"><div class="v num">+${s.xp}</div><div class="l">XP earned</div></div>
+        <div class="tile"><div class="v num">${s.bestStreak}</div><div class="l">Best streak</div></div>
+        <div class="tile"><div class="v num">${fmtTime(Date.now() - s.start)}</div><div class="l">Time</div></div>
+      </div>
+    </div>
+    ${s.unlocked.length ? `<div class="section"><div class="eyebrow">Unlocked this round</div><div class="unlocks">${s.unlocked.map(a => `<div class="unlock"><span class="ico">${a.icon}</span><div><b>${h(a.name)}</b><div class="muted" style="font-size:13px">${h(a.desc)}</div></div></div>`).join('')}</div></div>` : ''}
+    <div class="row">
+      <button class="btn primary lg" id="again">Play again</button>
+      ${missed.length ? `<button class="btn lg" id="replayMissed">Retry the ${missed.length} missed</button>` : ''}
+      <button class="btn ghost lg" id="back">Back</button>
+    </div>
+    ${missed.length ? `<div class="section"><div class="eyebrow">Missed this round</div><div class="clue-cards">${missed.map(it => clueCard(it)).join('')}</div></div>` : '<p class="muted">No misses. Nothing to retry.</p>'}
+  </div>`;
+  const { spec, mode, length } = s;
+  $('#again').addEventListener('click', () => startCq(spec, mode, length));
+  $('#back').addEventListener('click', () => { cq = null; go('clues'); });
+  if ($('#replayMissed')) $('#replayMissed').addEventListener('click', () => startCq(spec, mode, missed.length, missed));
+}
+// A study card: the clue, who it belongs to, the tip.
+function clueCard(it) {
+  const ms = masteryOf(stat(K('clues', it)));
+  const ccs = clueAccepted(it), mine = new Set(it.c);
+  const list = [...it.c, ...ccs.filter(cc => !mine.has(cc))].slice(0, 12);
+  return `<div class="clue-card">
+    ${clueHtml(it, 'card')}
+    <div class="clue-card-body">
+      <div class="clue-ccs">${list.map(cc => flagChip(clueCountry(cc))).join('')}${ccs.length > 12 ? `<span class="muted">+${ccs.length - 12} more</span>` : ''}</div>
+      ${it.n ? `<div class="clue-card-note">${h(it.n)}</div>` : ''}
+      <span class="pill ${MASTERY_CLASS[ms]}">${MASTERY_LABEL[ms]}</span>
+    </div>
+  </div>`;
+}
+function renderClueLearn() {
+  const d = clueDeck(clueLearn.deck); if (!d) return go('clues');
+  // value decks (one card per country) group into one card per clue, so the page stays short
+  main.innerHTML = `<div class="view clue-learn">
+    <button class="btn ghost sm cst-back" id="back">← All clue decks</button>
+    <div class="view-head"><div><div class="eyebrow">${h(d.section)} · ${d.items.length} cards</div><h1>${h(d.name)}</h1><p>${h(d.desc)}</p></div>
+      <div class="row"><button class="btn primary lg" id="quiz">Quiz me</button></div></div>
+    <div class="cty-search"><input id="cardQ" type="search" placeholder="Filter by country or clue" value="${h(clueLearn.q)}" autocomplete="off"></div>
+    <div class="clue-cards" id="cards"></div>
+  </div>`;
+  const draw = () => {
+    const t = normalize(clueLearn.q);
+    const hit = it => !t || normalize(String(it.v || '')).includes(t) || normalize(it.n).includes(t) || clueAccepted(it).some(cc => placeKeys(clueCountry(cc)).some(k => k.includes(t)));
+    let list = d.items.filter(hit);
+    if (d.groupCards) list = [...new Map(list.map(it => [it.key, it])).values()];
+    $('#cards').innerHTML = list.length ? list.map(clueCard).join('') : '<p class="muted">No cards match.</p>';
+  };
+  draw();
+  $('#cardQ').addEventListener('input', e => { clueLearn.q = e.target.value; draw(); });
+  $('#back').addEventListener('click', () => go('clues'));
+  $('#quiz').addEventListener('click', () => openClueSetup(d.id));
+}
+function renderClues() {
+  const now = Date.now(), review = CLUE_ITEMS.filter(it => needsWork(stat('clue:' + it.id), now));
+  const sections = CLUE_SECTIONS.filter(sec => CLUE_DECKS.some(d => d.section === sec));
+  const card = d => {
+    const c = summarize(d.items, 'clues'), info = S.cats['clue:' + d.id];
+    const sample = d.items.find(it => it.art) || d.items[0];
+    return `<div class="cat clue-deck" data-deck="${d.id}" role="button" tabindex="0">
+      <div class="clue-deck-top"><div class="clue-mini">${sample.art ? clueHtml(sample, 'mini') : `<span class="clue-ico">${d.icon || '?'}</span>`}</div>
+        <div><div class="name">${h(d.name)}</div><div class="desc">${h(d.desc)}</div></div></div>
+      ${masteryBar(d.items, 'clues')}
+      <div class="meta"><span><b>${c.mastered + c.known}</b>/${d.items.length} mastered</span><span>${info && info.best ? `best ${info.best}%` : info ? 'played' : 'not played'}</span></div>
+      <div class="clue-deck-btns"><button class="btn sm" data-learn="${d.id}">Browse</button><button class="btn primary sm" data-play="${d.id}">Quiz</button></div>
+    </div>`;
+  };
+  main.innerHTML = `<div class="view">
+    <div class="view-head"><div><h1>Clues</h1><p>The little things that give a country away: road lines, plates, bollards, poles, scripts and more. Guess the country from the clue, or spot the right clue for a country. Drawings are simplified.</p></div></div>
+    <div class="hero">
+      <div><div class="eyebrow">Smart Review</div><h2>${review.length ? `${review.length} clue${review.length === 1 ? ' needs' : 's need'} work` : 'Nothing is due for review'}</h2>
+        <p class="muted">${review.length ? 'The ones you keep missing, plus anything due for a refresher, from every deck.' : 'Play a few rounds and your weak spots will show up here.'}</p></div>
+      <div style="display:grid;gap:10px;justify-items:end"><div class="big">${review.length}</div><button class="btn primary lg" id="reviewBtn" ${review.length ? '' : 'disabled'}>Review now</button></div>
+    </div>
+    ${sections.map(sec => `<div class="section"><div class="eyebrow">${h(sec)}</div><div class="cat-grid clue-grid">${CLUE_DECKS.filter(d => d.section === sec).map(card).join('')}</div></div>`).join('')}
+  </div>`;
+  $('#reviewBtn').addEventListener('click', () => startCq(clueSpec('review'), 'guess', 20));
+  $$('[data-play]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); openClueSetup(b.dataset.play); }));
+  $$('[data-learn]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); clueLearn = { deck: b.dataset.learn, q: '' }; go('clue-learn'); }));
+  $$('.clue-deck').forEach(el => {
+    el.addEventListener('click', () => openClueSetup(el.dataset.deck));
+    el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === el) openClueSetup(el.dataset.deck); });
+  });
+}
+
 // ---------- keyboard ----------
 document.addEventListener('keydown', e => {
+  if (view === 'clue-quiz') {
+    const s = cq; if (!s || s.done) return;
+    if (e.key === 'Escape') { e.preventDefault(); return endCq(); }
+    if (e.target.tagName === 'INPUT') return;
+    if (!s.answeredCurrent && /^[1-4]$/.test(e.key) && s.options.length) { $$('.opt')[+e.key - 1]?.click(); return; }
+    if (s.answeredCurrent && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); cqAdvance(); }
+    return;
+  }
+  if (view === 'clue-results') { if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') $('#again')?.click(); if (e.key === 'Escape') $('#back')?.click(); return; }
+  if (view === 'clue-learn' && e.key === 'Escape' && !$('.modal-bg') && e.target.tagName !== 'INPUT') { go('clues'); return; }
+  if (view === 'pq') {
+    const s = pq; if (!s || s.done) return;
+    if (e.key === 'Escape') { e.preventDefault(); return endPq(); }
+    if (e.target.tagName === 'INPUT') return;
+    if (!s.answeredCurrent && ['1', '2', '3', '4'].includes(e.key) && s.options.length) { $$('.opt')[+e.key - 1]?.click(); return; }
+    if (s.answeredCurrent && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pqAdvance(); }
+    return;
+  }
+  if (view === 'pq-results') { if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') $('#again')?.click(); if (e.key === 'Escape') $('#back')?.click(); return; }
+  if (view === 'county-state' && e.key === 'Escape' && !$('.modal-bg') && e.target.tagName !== 'INPUT') { go('counties'); return; }
   if (view === 'trivia-play') { if (e.key === 'Escape') finishTrivia(); return; }
   if (view === 'hop-play' || view === 'mystery-play') {
     const st = view === 'hop-play' ? hop : myst;
